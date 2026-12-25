@@ -1,0 +1,32 @@
+# Xcode & Swift Build Artifacts
+.build/
+build/
+DerivedData/
+*.xcuserdata
+xcuserdata/
+*.xccheckout
+*.moved-aside
+*.hmap
+*.ipa
+*.dSYM.zip
+*.dSYM
+
+# macOS
+.DS_Store
+
+# Local Signing & Developer Overrides (Never Commit)
+.env
+.env.local
+Local.xcconfig
+*.local.xcconfig
+
+# Local AI Agent Workspace Rules & Scratch
+.agents/
+.claude/
+.cursor/
+
+# Local Promo Video Drafts & Sandbox Temporary Files
+*.mp4
+*.mp4.*
+*.mov
+*.sb-*

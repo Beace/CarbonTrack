@@ -1,0 +1,352 @@
+import SwiftUI
+
+/// Screen 4: `运动分析 · 力量训练` — Enhanced with Staggered Set Cards & Animated Zone Bars
+struct StrengthDetailView: View {
+    let store: CarbonTrackStore
+    let activityID: String
+    @Binding var selectedTab: CarbonTab
+    let onBack: () -> Void
+    let onPopToRoot: () -> Void
+
+    @Environment(\.carbonAdaptiveLayout) private var layout
+    @State private var editingSetItem: StrengthExerciseSetItem? = nil
+    @State private var isShowingPosterSheet = false
+
+    private var detail: StrengthActivityDetail? {
+        store.snapshot.strengthDetailsByID[activityID]
+    }
+
+    var body: some View {
+        ZStack(alignment: .bottom) {
+            CarbonTheme.surface
+                .ignoresSafeArea()
+
+            VStack(spacing: 0) {
+                DucatiTopAccentLine(isSyncing: store.isLoadingActivityDetail)
+
+                CarbonDetailHeader(
+                    title: detail?.title ?? "力量训练",
+                    subtitle: detail?.subtitle ?? "正在读取动作识别明细...",
+                    onBack: onBack
+                ) {
+                    if detail != nil {
+                        Button {
+                            CarbonHaptics.tapLight()
+                            isShowingPosterSheet = true
+                        } label: {
+                            Image(systemName: "square.and.arrow.up")
+                                .font(.system(size: 14, weight: .semibold))
+                                .foregroundStyle(CarbonTheme.primary)
+                                .frame(width: 34, height: 34)
+                                .background(CarbonTheme.surfaceContainerHigh, in: Circle())
+                        }
+                        .buttonStyle(CarbonPressableStyle())
+                        .accessibilityLabel("分享运动海报")
+                    }
+                }
+
+                ScrollView {
+                    if let detail {
+                        Group {
+                            if layout.isDuoExpanded {
+                                HStack(alignment: .top, spacing: layout.paneGutter) {
+                                    VStack(alignment: .leading, spacing: CarbonTheme.Spacing.section) {
+                                        coreStrengthSummary(detail)
+                                            .carbonStagger(0)
+
+                                        MuscleHeatmapCard(
+                                            activations: detail.muscleActivations,
+                                            totalVolumeText: detail.totalVolumeText
+                                        )
+                                        .carbonStagger(1)
+
+                                        teAndWeightStatusCard(detail)
+                                            .carbonStagger(2)
+                                    }
+                                    .frame(maxWidth: .infinity, alignment: .top)
+
+                                    VStack(alignment: .leading, spacing: CarbonTheme.Spacing.section) {
+                                        exerciseSetsCard(detail)
+                                            .carbonStagger(3)
+
+                                        hrZonesCard(detail)
+                                            .carbonStagger(4)
+                                    }
+                                    .frame(maxWidth: .infinity, alignment: .top)
+                                }
+                            } else {
+                                VStack(alignment: .leading, spacing: CarbonTheme.Spacing.section) {
+                                    coreStrengthSummary(detail)
+                                        .carbonStagger(0)
+
+                                    MuscleHeatmapCard(
+                                        activations: detail.muscleActivations,
+                                        totalVolumeText: detail.totalVolumeText
+                                    )
+                                    .carbonStagger(1)
+
+                                    teAndWeightStatusCard(detail)
+                                        .carbonStagger(2)
+
+                                    exerciseSetsCard(detail)
+                                        .carbonStagger(3)
+
+                                    hrZonesCard(detail)
+                                        .carbonStagger(4)
+                                }
+                            }
+                        }
+                        .frame(maxWidth: layout.readableContentMaxWidth)
+                        .frame(maxWidth: .infinity)
+                        .padding(.horizontal, layout.horizontalPadding)
+                        .padding(.top, CarbonTheme.Spacing.lg)
+                        .padding(.bottom, layout.isVerticalCompact ? 28 : 84)
+                    } else {
+                        VStack(spacing: CarbonTheme.Spacing.md) {
+                            ProgressView()
+                                .tint(CarbonTheme.primary)
+                            Text("正在从佳明中国读取每组动作识别明细...")
+                                .font(CarbonTheme.Typography.bodyMd)
+                                .foregroundStyle(CarbonTheme.onSurfaceVariant)
+                        }
+                        .frame(maxWidth: .infinity)
+                        .padding(.top, 80)
+                    }
+                }
+            }
+
+            if !layout.isVerticalCompact {
+                CarbonBottomNav(
+                    selectedTab: Binding(
+                        get: { .activities },
+                        set: { newTab in
+                            selectedTab = newTab
+                            onPopToRoot()
+                        }
+                    )
+                )
+            }
+        }
+        .ignoresSafeArea(edges: .bottom)
+        .toolbar(.hidden, for: .navigationBar)
+        .task {
+            await store.ensureStrengthDetailLoaded(activityID: activityID)
+        }
+        .sheet(item: $editingSetItem) { pickedSet in
+            StrengthSetEditorSheet(
+                store: store,
+                activityID: activityID,
+                setItem: pickedSet
+            )
+            .presentationDetents([.height(500)])
+        }
+        .sheet(isPresented: $isShowingPosterSheet) {
+            if let detail {
+                ActivityPosterShareSheet(
+                    poster: ActivityPosterData(
+                        userName: store.snapshot.userFullName,
+                        deviceCode: store.snapshot.deviceModelCode,
+                        title: detail.title,
+                        subtitle: detail.subtitle,
+                        benefitBadge: detail.primaryBenefitText,
+                        primaryLabel: "有效组数",
+                        primaryValue: detail.activeSetsText,
+                        durationValue: detail.durationBadgeText,
+                        thirdLabel: "累计次数",
+                        thirdValue: detail.totalRepsText,
+                        fourthLabel: "训练容量",
+                        fourthValue: detail.totalVolumeText,
+                        weatherText: detail.teAndCaloriesText,
+                        gearText: "全身肌群热力图已校准",
+                        routePoints: [],
+                        hrSeries: [110, 128, 136, 118, 142, 122, 138, 124],
+                        zones: detail.hrZones
+                    )
+                )
+            }
+        }
+    }
+
+    // MARK: - Core 3-Column Strength Summary
+
+    private func coreStrengthSummary(_ detail: StrengthActivityDetail) -> some View {
+        HStack(spacing: CarbonTheme.Spacing.sm) {
+            VStack(alignment: .leading, spacing: CarbonTheme.Spacing.xs) {
+                Text("有效组数")
+                    .font(CarbonTheme.Typography.bodySm)
+                    .foregroundStyle(CarbonTheme.onSurfaceVariant)
+                Text(detail.activeSetsText)
+                    .font(CarbonTheme.Typography.monoTitleMd)
+                    .monospacedDigit()
+                    .contentTransition(.numericText())
+                    .foregroundStyle(CarbonTheme.primary)
+            }
+            .carbonCard(topAccent: CarbonTheme.primary, padding: CarbonTheme.Spacing.md)
+
+            VStack(alignment: .leading, spacing: CarbonTheme.Spacing.xs) {
+                Text("累计次数")
+                    .font(CarbonTheme.Typography.bodySm)
+                    .foregroundStyle(CarbonTheme.onSurfaceVariant)
+                Text(detail.totalRepsText)
+                    .font(CarbonTheme.Typography.monoTitleMd)
+                    .monospacedDigit()
+                    .contentTransition(.numericText())
+                    .foregroundStyle(CarbonTheme.tertiary)
+            }
+            .carbonCard(padding: CarbonTheme.Spacing.md)
+
+            VStack(alignment: .leading, spacing: CarbonTheme.Spacing.xs) {
+                Text("平均心率")
+                    .font(CarbonTheme.Typography.bodySm)
+                    .foregroundStyle(CarbonTheme.onSurfaceVariant)
+                Text(detail.avgHRText)
+                    .font(CarbonTheme.Typography.monoTitleMd)
+                    .monospacedDigit()
+                    .contentTransition(.numericText())
+                    .foregroundStyle(CarbonTheme.hr)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.8)
+            }
+            .carbonCard(padding: CarbonTheme.Spacing.md)
+        }
+    }
+
+    // MARK: - Training Effect & Weight Status Note
+
+    private func teAndWeightStatusCard(_ detail: StrengthActivityDetail) -> some View {
+        HStack(spacing: CarbonTheme.Spacing.md) {
+            VStack(alignment: .leading, spacing: CarbonTheme.Spacing.xs) {
+                Text(detail.teAndCaloriesText)
+                    .font(CarbonTheme.Typography.titleMd)
+                    .monospacedDigit()
+                    .foregroundStyle(CarbonTheme.onSurface)
+                Text(detail.weightStatusNote)
+                    .font(CarbonTheme.Typography.bodySm)
+                    .foregroundStyle(CarbonTheme.onSurfaceVariant)
+            }
+
+            Spacer()
+
+            Text(detail.workDurationText)
+                .font(CarbonTheme.Typography.monoSm)
+                .monospacedDigit()
+                .foregroundStyle(CarbonTheme.secondary)
+        }
+        .carbonCard(hasCarbonWeave: true)
+    }
+
+    // MARK: - Exercise Sets Breakdown
+
+    private func exerciseSetsCard(_ detail: StrengthActivityDetail) -> some View {
+        VStack(alignment: .leading, spacing: CarbonTheme.Spacing.md) {
+            HStack {
+                Text("每组动作识别明细")
+                    .font(CarbonTheme.Typography.titleMd)
+                    .foregroundStyle(CarbonTheme.onSurface)
+                Spacer()
+                Text("Active / Rest")
+                    .font(CarbonTheme.Typography.bodySm)
+                    .foregroundStyle(CarbonTheme.primary)
+            }
+
+            if detail.sets.isEmpty {
+                Text("当前活动未包含手腕动作识别组明细")
+                    .font(CarbonTheme.Typography.bodySm)
+                    .foregroundStyle(CarbonTheme.onSurfaceVariant)
+            } else {
+                VStack(spacing: CarbonTheme.Spacing.sm) {
+                    ForEach(Array(detail.sets.enumerated()), id: \.element.id) { idx, setItem in
+                        Button {
+                            CarbonHaptics.tapLight()
+                            editingSetItem = setItem
+                        } label: {
+                            HStack(spacing: CarbonTheme.Spacing.sm) {
+                                VStack(alignment: .leading, spacing: CarbonTheme.Spacing.xs) {
+                                    HStack(spacing: CarbonTheme.Spacing.sm) {
+                                        Text(setItem.setNumberText)
+                                            .font(CarbonTheme.Typography.monoSm)
+                                            .foregroundStyle(setItem.isHighlighted ? CarbonTheme.primary : CarbonTheme.onSurfaceVariant)
+                                        Text(setItem.exerciseName)
+                                            .font(CarbonTheme.Typography.bodyMd.weight(.semibold))
+                                            .foregroundStyle(CarbonTheme.onSurface)
+                                        if let conf = setItem.confidenceText {
+                                            Text(conf)
+                                                .font(CarbonTheme.Typography.bodySm)
+                                                .monospacedDigit()
+                                                .foregroundStyle(CarbonTheme.secondary)
+                                        }
+                                    }
+                                    Text(setItem.detailLineText)
+                                        .font(CarbonTheme.Typography.bodySm)
+                                        .monospacedDigit()
+                                        .foregroundStyle(CarbonTheme.onSurfaceVariant)
+                                }
+
+                                Spacer()
+
+                                VStack(alignment: .trailing, spacing: 2) {
+                                    Text(setItem.repsText)
+                                        .font(CarbonTheme.Typography.monoTitleMd)
+                                        .monospacedDigit()
+                                        .foregroundStyle(CarbonTheme.onSurface)
+                                    Text("改重量")
+                                        .font(.system(size: 10, weight: .semibold))
+                                        .foregroundStyle(CarbonTheme.primary)
+                                }
+                            }
+                            .padding(CarbonTheme.Spacing.md)
+                            .background(
+                                CarbonTheme.surfaceContainerHigh,
+                                in: RoundedRectangle(cornerRadius: CarbonTheme.Radius.md, style: .continuous)
+                            )
+                            .overlay(alignment: .leading) {
+                                if setItem.isHighlighted {
+                                    Rectangle()
+                                        .fill(CarbonTheme.primary)
+                                        .frame(width: 2)
+                                }
+                            }
+                            .clipShape(RoundedRectangle(cornerRadius: CarbonTheme.Radius.md, style: .continuous))
+                        }
+                        .buttonStyle(CarbonPressableStyle())
+                        .carbonStagger(idx + 2)
+                    }
+                }
+            }
+        }
+        .carbonCard()
+    }
+
+    // MARK: - HR Zones (Z1–Z4)
+
+    private func hrZonesCard(_ detail: StrengthActivityDetail) -> some View {
+        VStack(alignment: .leading, spacing: CarbonTheme.Spacing.md) {
+            Text("心率区间分布 (Z1–Z4)")
+                .font(CarbonTheme.Typography.titleMd)
+                .foregroundStyle(CarbonTheme.onSurface)
+
+            VStack(spacing: CarbonTheme.Spacing.sm) {
+                ForEach(Array(detail.hrZones.enumerated()), id: \.element.id) { idx, zone in
+                    HeartRateZoneRow(
+                        zoneLabel: zone.zoneLabel,
+                        fraction: zone.fraction,
+                        durationText: zone.formattedDuration,
+                        barColor: color(for: zone.accentRole),
+                        delayIndex: idx
+                    )
+                }
+            }
+        }
+        .carbonCard()
+    }
+
+    private func color(for role: MetricAccentRole) -> Color {
+        switch role {
+        case .neutral: CarbonTheme.outline
+        case .primary: CarbonTheme.primary
+        case .secondary: CarbonTheme.secondary
+        case .tertiary: CarbonTheme.tertiary
+        case .hr: CarbonTheme.hr
+        }
+    }
+}
