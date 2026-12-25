@@ -1,135 +1,206 @@
+<div align="center">
+
+<img src="docs/images/logo.png" width="116" height="116" alt="CarbonTrack Logo" />
+
 # CarbonTrack
 
-**CarbonTrack** 是一款基于 **Swift 6 + SwiftUI** 原生构建的高性能运动与健康遥测 iOS 客户端，专为 **佳明中国区（`garmin.cn`）** 生态与佳明运动手表（如 Forerunner / fēnix 系列）打造。
+**专为佳明中国区（`garmin.cn`）打造的原生 Swift 6 运动与健康遥测舱**
 
-应用采用 **「碳纤暗黑 × 赛道钛白」** 双外观设计语言（默认跟随 iOS 系统深浅色切换），融合 `CoreBluetooth` 1Hz 蓝牙秒级实时心率接收、全维度健康趋势引擎、免付费开发者权限的 iCloud Drive 跨设备历史曲线无损同步，以及跑姿轨迹、肌肉激活热力图与运动海报分享体验。
+1Hz 蓝牙秒级实时心率直连 · FR255 6 因子训练准备度合成 · 免受限权限 iCloud Drive 年度历史同步
 
----
+[![Swift 6.0](https://img.shields.io/badge/Swift-6.0-FF5541?style=flat-square&logo=swift&logoColor=white)](https://swift.org)
+[![Platform](https://img.shields.io/badge/Platform-iOS%2018.0%2B%20%7C%20iPadOS-1F1F22?style=flat-square&logo=apple&logoColor=white)](CarbonTrack.xcodeproj)
+[![Garmin China](https://img.shields.io/badge/Cloud-garmin.cn%20Direct-00A572?style=flat-square)](CarbonTrack/Services/GarminCNAuthService.swift)
+[![BLE 1Hz](https://img.shields.io/badge/BLE%200x180D-1Hz%20Live%20HR-4EDEA3?style=flat-square)](CarbonTrack/Services/GarminBLEHeartRateService.swift)
+[![License](https://img.shields.io/badge/License-MIT-353438?style=flat-square)](LICENSE)
 
-## 核心特性
+[58s 功能巡礼](#-58s-完整功能巡礼) · [界面与交互总览](#-界面与交互总览) · [核心能力矩阵](#-核心能力矩阵) · [快速开始](#-快速开始) · [工程架构](#-工程架构) · [隐私与安全](#-隐私与安全)
 
-### 1. 佳明中国区（`garmin.cn`）原生直连与安全鉴权
-- **内置官方安全登录页**：通过应用内 `WKWebView` 完成 `sso.garmin.cn` 登录并自动换取 DI-OAuth2 会话令牌，支持到期静默刷新。
-- **多通道凭证兼容**：同时支持 `ST-...` 服务票据、佳明官方 `Personal API Key` 与 `OAuth2 Bearer Token` 手动导入。
-- **零中间服务器**：所有请求由设备直连 `*.garmin.cn` 官方接口，登录凭证仅加密存储于本机 **iOS Keychain（钥匙串）**。
-
-### 2. 蓝牙 `1Hz` 秒级实时心率直连（BLE `0x180D` / `0x2A37`）
-- 原生解析 Bluetooth SIG 标准心率广播帧（兼容 8-bit / 16-bit BPM、`1/1024s` 精度 **RR-Interval** 间期与离腕传感器接触状态检测）。
-- 手表开启「心率推送（Broadcast Heart Rate）」后自动发现并秒连，支持后台挂起节能与回到前台自动重连。
-
-### 3. 全维度今日遥测与 FR255 训练准备度合成
-- **核心生理与负荷看板**：身体电量（含睡眠充能/活动耗能事件归因）、训练准备度（6 因子加权合成）、训练状态与短期/长期负荷比（ACWR）、全天心率与最近 4 小时微趋势、睡眠评分与睡眠教练（含零星小睡）、夜间 HRV 基线通道、压力分布、步数目标连胜、卡路里（活跃 + 基础代谢）、体重/BMI、身体年龄、血氧 SpO2 与呼吸频率、饮水与汗液估算。
-- **开箱即用演示模式**：未登录账号时自动加载完整离线演示数据，可在模拟器或真机直接体验全部交互与图表。
-
-### 4. 多时间尺度历史趋势与 iCloud Drive 无损同步
-- 支持 **今日 / 7天 / 1个月 / 3个月 / 6个月 / 1年** 多周期切换及历史自然年（如 2024、2025 年）回溯。
-- **智能分级缓存**：历史自然年数据本地永久缓存（0ms 瞬开）；滚动周期按指标动态 TTL 刷新。
-- **免受限权限 iCloud 同步**：支持通过 Security-Scoped Bookmark 绑定用户选定的 iCloud Drive 文件夹，即使使用 **免费个人 Apple ID（7 天签名）** 也能在多台 iPhone / iPad 间自动无损合并历史归档。
-
-### 5. 跑步、力量训练深度解析与训练中心
-- **户外跑步与海报**：原生 `MapKit` 配速/心率双模式着色轨迹地图、Haversine 整公里路标、多维流式遥测曲线（心率/功率/配速/海拔/步频/触地时间）、一键导出标准 `.gpx` 轨迹与高对比度运动分享海报。
-- **力量训练与肌肉热力图**：自动映射佳明动作识别结果，支持按组在线修改/同步器械负重，并实时渲染前后视图解剖肌肉容量激活热力图。
-- **训练中心（Training Hub）**：个人纪录（跑步 PB + 佳明 5 项步数纪录）、已获徽章与等级进度、跑鞋/装备里程管理与活动绑定、结构化间歇课表、月度训练日历。
-- **自适应多尺寸布局**：完整适配标准 iPhone 竖屏、小屏紧凑高度以及大屏展开态 / iPad 双栏与侧边导轨（Side Navigation Rail）布局。
+</div>
 
 ---
 
-## 环境要求
+## 🎬 58s 完整功能巡礼
 
-- **macOS**：macOS 15.0+
-- **Xcode**：Xcode 16.0+（Swift 6.0，启用 `MainActor` 默认隔离与严格并发检查）
-- **目标系统**：iOS 18.0+
+<div align="center">
+  <a href="https://github.com/Beace/CarbonTrack/releases/download/v1.0.0/CarbonTrack_Promo_58s_1080p.mp4">
+    <img src="docs/media/CarbonTrack_Promo_58s.webp" width="100%" alt="CarbonTrack 58s 完整功能演示" />
+  </a>
+  <p>
+    <sub>
+      ▲ 58 秒全流程实机功能演示（页面内自动循环预览） ·
+      <a href="https://github.com/Beace/CarbonTrack/releases/download/v1.0.0/CarbonTrack_Promo_58s_1080p.mp4"><strong>点击播放 / 下载 1080p 60fps 完整有声原片 (MP4) ↗</strong></a>
+    </sub>
+  </p>
+</div>
 
 ---
 
-## 快速开始
+## 📸 界面与交互总览
 
-### 1. 模拟器运行（零配置）
+采用 **「碳纤暗黑 × 赛道钛白」** 双外观设计系统（默认跟随 iOS 系统深浅色切换），融合临界阻尼弹簧动效与同步触感反馈。
 
-克隆仓库后无需配置开发者签名即可直接在 iOS Simulator 编译运行（默认进入完整演示模式，也可直接连接 `garmin.cn` 账号同步云端数据）：
+### 1. 今日生理遥测与多周期健康趋势
+
+<table>
+  <tr>
+    <td width="25%" align="center" valign="top">
+      <img src="docs/images/screens/01-my-day.webp" width="100%" alt="今日概览" /><br/>
+      <strong>今日概览</strong><br/>
+      <sub>FR255 6 因子训练准备度、身体电量与体重/身体年龄核心置顶</sub>
+    </td>
+    <td width="25%" align="center" valign="top">
+      <img src="docs/images/screens/02-daily-telemetry.webp" width="100%" alt="全天心率与压力" /><br/>
+      <strong>全天生理流</strong><br/>
+      <sub>连续心率、压力、身体电量与分段步数日内高精度时间轴</sub>
+    </td>
+    <td width="25%" align="center" valign="top">
+      <img src="docs/images/screens/03-health-trends.webp" width="100%" alt="体能趋势" /><br/>
+      <strong>体能趋势</strong><br/>
+      <sub>夜间 HRV 恢复基线通道、近 6 周跑量累积与全距离完赛预测</sub>
+    </td>
+    <td width="25%" align="center" valign="top">
+      <img src="docs/images/screens/04-metric-history.webp" width="100%" alt="年度历史曲线" /><br/>
+      <strong>多尺度年度曲线</strong><br/>
+      <sub>今日至 1 年周期切换，历史自然年本地永久缓存（0ms 秒开）</sub>
+    </td>
+  </tr>
+</table>
+
+### 2. 运动记录、配速轨迹、力量热力图与赛道海报
+
+<table>
+  <tr>
+    <td width="25%" align="center" valign="top">
+      <img src="docs/images/screens/05-activities-list.webp" width="100%" alt="运动记录" /><br/>
+      <strong>运动记录流</strong><br/>
+      <sub>周负荷 ACWR 概览、多运动类型筛选与 Move IQ 自动识别事件</sub>
+    </td>
+    <td width="25%" align="center" valign="top">
+      <img src="docs/images/screens/06-activity-detail.webp" width="100%" alt="户外跑步分析" /><br/>
+      <strong>户外跑步深度分析</strong><br/>
+      <sub>配速/心率双着色轨迹地图、体感天气与多通道流式遥测曲线</sub>
+    </td>
+    <td width="25%" align="center" valign="top">
+      <img src="docs/images/screens/07-strength-detail.webp" width="100%" alt="力量训练与肌肉热力图" /><br/>
+      <strong>力量与肌肉热力图</strong><br/>
+      <sub>动作自动识别、单组负重在线回写与全身肌肉容量激活热力图</sub>
+    </td>
+    <td width="25%" align="center" valign="top">
+      <img src="docs/images/screens/08-poster-share.webp" width="100%" alt="生成运动海报" /><br/>
+      <strong>赛道分享海报</strong><br/>
+      <sub>3 种海报版式 × 4 套主题涂装，一键高清导出至系统相册</sub>
+    </td>
+  </tr>
+</table>
+
+### 3. 训练中心：个人纪录、智能课表与月度日历
+
+<table>
+  <tr>
+    <td width="33.3%" align="center" valign="top">
+      <img src="docs/images/screens/09-training-hub.webp" width="100%" alt="个人纪录与徽章" /><br/>
+      <strong>个人纪录与装备库</strong><br/>
+      <sub>跑步 PB、佳明 5 项步数巅峰纪录、徽章等级与跑鞋里程寿命管理</sub>
+    </td>
+    <td width="33.3%" align="center" valign="top">
+      <img src="docs/images/screens/10-training-workouts.webp" width="100%" alt="结构化课表" /><br/>
+      <strong>结构化间歇课表</strong><br/>
+      <sub>依据当日训练准备度智能推荐训练计划与心率/配速分段靶区</sub>
+    </td>
+    <td width="33.3%" align="center" valign="top">
+      <img src="docs/images/screens/11-training-calendar.webp" width="100%" alt="月度训练日历" /><br/>
+      <strong>月度训练日历</strong><br/>
+      <sub>课表与完赛活动智能去重合并，纯跑步月跑量与训练时长精准统计</sub>
+    </td>
+  </tr>
+</table>
+
+### 4. 大屏展开态与 iPad 自适应双栏座舱
+
+<div align="center">
+  <img src="docs/images/screens/12-duo-unfolded.webp" width="88%" alt="折叠屏展开态与 iPad 双栏自适应布局" />
+  <p>
+    <sub><strong>大屏展开态 / iPad <code>Regular × Regular</code> 自适应布局</strong> · 自动切换侧边导航导轨（Side Navigation Rail）与 22pt 中轴安全间距双栏看板</sub>
+  </p>
+</div>
+
+---
+
+## ✨ 核心能力矩阵
+
+| 模块 | 核心特性与工程实现 |
+| :--- | :--- |
+| **佳明中国原生直连** | 内置 `sso.garmin.cn` 官方安全 `WKWebView` 登录并自动换取 **DI-OAuth2** 会话，支持到期静默刷新；同时兼容 `ST` 服务票据、官方 `Personal API Key` 与 `Bearer Token` 导入。 |
+| **1Hz 蓝牙实时心率** | 基于 `CoreBluetooth` 直连手表「心率推送」（`0x180D` / `0x2A37`），原生解析 8/16-bit BPM、`1/1024s` 精度 **RR-Interval** 间期与离腕传感器接触状态，前后台自动节能重连。 |
+| **FR255 准备度越级合成** | 针对无原生准备度卡片的表款，融合昨晚睡眠分、近期睡眠趋势、身体电量、夜间 HRV 基线偏移、ACWR 急慢性负荷比与日均压力 **6 因子加权合成** 0–100 训练准备度。 |
+| **免受限权限 iCloud 同步** | 基于 Security-Scoped Bookmark 绑定用户选定的 iCloud Drive 文件夹，**无需付费开发者 iCloud 容器权限**（免费个人 Apple ID 7 天签名同样可用），多台 iPhone / iPad 自动无损合并历史曲线。 |
+| **云端双向写回与导出** | 支持在线修改并同步每日步数目标、目标体重、活动重命名、跑鞋装备绑定与力量训练单组器械负重；支持导出标准 `.gpx` 轨迹文件与高对比度赛道海报。 |
+| **零配置离线演示模式** | 未登录账号时自动加载完整离线演示档案，克隆仓库后无需任何账号或签名配置即可在模拟器体验全部图表、地图、热力图与自适应布局。 |
+
+---
+
+## 🚀 快速开始
+
+**环境要求**：macOS 15.0+ · Xcode 16.0+（Swift 6.0） · iOS 18.0+
+
+### 方式一：iOS 模拟器零配置运行
 
 ```bash
-git clone https://github.com/beace/CarbonTrack.git
+git clone https://github.com/Beace/CarbonTrack.git
 cd CarbonTrack
 open CarbonTrack.xcodeproj
 ```
 
-在 Xcode 顶部设备栏选择任意 iPhone 模拟器（如 `iPhone 16 Pro`），按下 `⌘R` 即可运行；按下 `⌘U` 运行 `CarbonTrackTests` 单元测试套件。
+在 Xcode 顶部选择任意 iPhone / iPad 模拟器，按 `⌘R` 直接运行（默认进入完整演示模式，也可随时在右上角连接 `garmin.cn` 账号）；按 `⌘U` 运行 `CarbonTrackTests` 单元测试套件。
 
-### 2. 真机编译安装与签名续期（支持免费个人 Apple ID）
+### 方式二：iPhone 真机一键编译安装与 7 天签名续期
 
-项目内置一键真机编译与安装脚本 [`scripts/install_iphone.sh`](scripts/install_iphone.sh)（基于 `xcodebuild -allowProvisioningUpdates` 与 `xcrun devicectl`）：
-
-1. 复制环境变量模板并填入你的 Apple Developer Team ID（可在 `Xcode -> Settings -> Accounts` 查看，或直接在 Xcode Signing 中选择你的 Personal Team）：
+仓库内置真机自动编译与安装脚本 [`scripts/install_iphone.sh`](scripts/install_iphone.sh)（兼容免费个人 Apple ID 与付费开发者账号）：
 
 ```bash
 cp .env.example .env.local
 ```
 
-编辑 `.env.local`：
+编辑 `.env.local`（该文件已被 `.gitignore` 忽略，不会提交到 Git）：
 
 ```dotenv
 DEVELOPMENT_TEAM=YOUR_APPLE_TEAM_ID
-# 如使用免费个人 Apple ID，请修改为全局唯一的 Bundle ID：
+# 如使用免费个人 Apple ID，请自定义全局唯一的 Bundle ID：
 CARBONTRACK_BUNDLE_ID=com.yourname.carbontrack
 ```
 
-> `.env.local` 已加入 `.gitignore`，不会被提交到 Git 仓库。
-
-2. 将 iPhone 通过数据线或同一局域网连接到 Mac 并保持解锁，执行：
+用数据线或同一局域网连接 iPhone 并解锁屏幕，执行一键安装/续签：
 
 ```bash
-chmod +x scripts/install_iphone.sh
 ./scripts/install_iphone.sh
 ```
 
 ---
 
-## 项目结构
+## 🏗 工程架构
 
-```text
-CarbonTrack/
-├── CarbonTrack/
-│   ├── CarbonTrackApp.swift              # App 入口、前台自动增量同步与 BLE 生命周期托管
-│   ├── Assets.xcassets/                  # 应用图标与品牌矢量/位图资源
-│   ├── Models/
-│   │   ├── TelemetryModels.swift         # 9 大核心遥测领域模型与格式化工具
-│   │   ├── AdvancedTelemetryModels.swift # 训练准备度合成器、肌肉映射、等级/个人纪录/课表模型
-│   │   └── DemoTelemetryData.swift       # 离线演示快照与多周期曲线生成器
-│   ├── Services/
-│   │   ├── GarminCNAuthService.swift     # garmin.cn DI-OAuth2 / OAuth1 / Personal API Key 鉴权与签名
-│   │   ├── GarminCNAPIClient.swift       # 佳明中国云端接口并发拉取与快照构建
-│   │   ├── GarminCNAPIClient+Advanced.swift # 趋势分片拉取、力量训练负重回写、装备管理与 GPX 导出
-│   │   ├── GarminBLEHeartRateService.swift  # CoreBluetooth 0x180D/0x2A37 实时心率广播接收器
-│   │   ├── TelemetryHistoryCacheStore.swift # 本地持久化历史归档与 iCloud Drive 无损合并引擎
-│   │   ├── KeychainVault.swift           # iOS 钥匙串会话安全存取
-│   │   └── CarbonTrackStore.swift        # 全局 @Observable 状态仓库
-│   ├── Theme/
-│   │   ├── CarbonTheme.swift             # 碳纤暗黑 / 赛道钛白双主题 Token、弹簧动效、触感与自适应栅格
-│   │   └── TelemetryComponents.swift     # 仪表盘圆环、流式曲线、微趋势图与通用遥测卡片组件
-│   └── Views/                            # 我的一天、健康趋势、活动列表/详情、轨迹海报、力量热力图、训练中心等视图
-├── CarbonTrackTests/
-│   └── CarbonTrackTests.swift            # Swift Testing 单元测试（鉴权签名、BLE 帧解析、缓存迁移、自适应布局等）
-└── scripts/
-    └── install_iphone.sh                 # 真机一键编译签名与安装/续期脚本
-```
+| 目录 / 文件 | 职责说明 |
+| :--- | :--- |
+| [`CarbonTrack/CarbonTrackApp.swift`](CarbonTrack/CarbonTrackApp.swift) | 应用入口、深浅色外观托管、BLE 监听生命周期与前台 60s 增量同步调度 |
+| [`CarbonTrack/Models/`](CarbonTrack/Models) | 9 大核心生理遥测模型、6 因子准备度合成器、解剖肌肉映射字典与离线演示数据集 |
+| [`CarbonTrack/Services/`](CarbonTrack/Services) | `garmin.cn` 多通道鉴权、`connectapi.garmin.cn` 并发拉取/写回、BLE `0x180D` 心率接收器、Keychain 钥匙串与 iCloud Drive 历史归档合并引擎 |
+| [`CarbonTrack/Theme/`](CarbonTrack/Theme) | 碳纤暗黑 / 赛道钛白动态色彩 Token、弹簧物理动效、触感反馈与多形态自适应栅格系统 |
+| [`CarbonTrack/Views/`](CarbonTrack/Views) | 今日概览、全天生理流、体能趋势、多周期历史详情、轨迹与赛道海报、力量肌肉热力图、训练中心与双栏导航外壳 |
+| [`CarbonTrackTests/`](CarbonTrackTests) | Swift Testing 单元测试（RFC 5849 OAuth1 签名、BLE 二进制帧解析、日历去重与单位换算、iCloud 归档迁移、自适应布局断点） |
 
 ---
 
-## 隐私与安全说明
+## 🔒 隐私与安全
 
-- **本地优先**：应用不包含任何第三方统计 SDK、广告 SDK 或私有中转后端。
-- **凭证隔离**：`GarminCNSession` 访问令牌与刷新令牌仅保存在 iOS 系统 `Keychain`（`kSecAttrAccessibleAfterFirstUnlock`）；退出登录时立即从钥匙串与本地快照缓存中彻底清除。
-- **可选云同步**：历史曲线缓存默认仅存于应用沙盒 `Application Support`；仅当用户主动选择 iCloud Drive 目录后，才会向该目录读写遥测历史归档 JSON。
-
----
-
-## 免责声明
-
-本项目为独立开发的第三方开源客户端，仅用于个人运动健康数据可视化与学习交流，**与 Garmin Ltd. 或佳明（Garmin China）无任何官方隶属、授权或背书关系**。"Garmin"、"Forerunner" 等相关商标均归其各自所有者所有。健康与训练准备度指标仅供参考，不构成任何医疗建议。
+- **零中间服务器**：所有云端请求均由设备直连 `*.garmin.cn` 官方接口，不包含任何第三方统计 SDK、广告 SDK 或私有中转后端。
+- **钥匙串硬件级隔离**：登录获取的访问令牌与刷新令牌仅加密保存在本机 **iOS Keychain**（`kSecAttrAccessibleAfterFirstUnlock`），退出登录时立即从钥匙串与本地缓存中彻底抹除。
+- **可选云端归档**：历史曲线默认仅存于应用沙盒 `Application Support`；仅在用户主动绑定 iCloud Drive 文件夹后，才向该目录同步遥测历史 JSON。
 
 ---
 
-## 开源协议
+## 📄 免责声明与开源协议
+
+本项目为独立开发的第三方开源客户端，仅用于个人运动健康数据可视化与技术交流，**与 Garmin Ltd. 或佳明中国无任何官方隶属、授权或背书关系**。“Garmin”、“Forerunner” 等商标归其各自所有者所有；应用内生理与训练准备度指标仅供参考，不构成医疗建议。
 
 本项目基于 [MIT License](LICENSE) 开源。
