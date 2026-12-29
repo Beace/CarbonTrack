@@ -18,8 +18,9 @@ struct MyDayView: View {
     ]
 
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: CarbonTheme.Spacing.section) {
+        ScrollViewReader { scrollProxy in
+            ScrollView {
+                VStack(alignment: .leading, spacing: CarbonTheme.Spacing.section) {
                 if let feedback = store.actionFeedbackBanner {
                     HStack(spacing: 8) {
                         Image(systemName: "checkmark.seal.fill")
@@ -66,6 +67,7 @@ struct MyDayView: View {
                     conditioningGridSection
                     heroFocusSection
                     dailyBiometricsGridSection
+                        .id("biometrics-grid")
                     sleepScoreHypnogramCard
                     spo2AndHydrationGridSection
                 }
@@ -75,6 +77,18 @@ struct MyDayView: View {
             .padding(.horizontal, layout.horizontalPadding)
             .padding(.top, CarbonTheme.Spacing.lg)
             .padding(.bottom, layout.bottomContentInset)
+            }
+            #if DEBUG
+            .onAppear {
+                if ProcessInfo.processInfo.arguments.contains("--scroll-to-biometrics") {
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) {
+                        withAnimation(.easeOut(duration: 0.2)) {
+                            scrollProxy.scrollTo("biometrics-grid", anchor: .top)
+                        }
+                    }
+                }
+            }
+            #endif
         }
         .refreshable {
             await store.syncNow()
@@ -637,9 +651,12 @@ struct MyDayView: View {
         .buttonStyle(CarbonPressableStyle())
     }
 
-    // Card 5: 压力 (Segmented Ring + Score + Intraday Mini Bars)
+    // Card 5: 压力 (Centered 88pt Segmented Ring + Score + Intraday Mini Bars)
     private var stressOverviewTile: some View {
-        Button {
+        let restAndLow = min(0.96, max(0.14, snap.stress.restFraction + snap.stress.lowFraction))
+        let medAndHighEnd = min(0.99, restAndLow + max(0.06, snap.stress.mediumHighFraction))
+
+        return Button {
             onNavigate(.metricHistory(.stress))
         } label: {
             VStack(alignment: .leading, spacing: CarbonTheme.Spacing.sm) {
@@ -647,48 +664,52 @@ struct MyDayView: View {
 
                 ZStack {
                     Circle()
-                        .stroke(CarbonTheme.surfaceContainerHighest, lineWidth: 5.5)
+                        .stroke(CarbonTheme.surfaceContainerHighest, lineWidth: 7)
                     Circle()
-                        .trim(from: 0, to: min(0.98, max(0.15, snap.stress.restFraction + snap.stress.lowFraction)))
-                        .stroke(CarbonTheme.secondary, style: StrokeStyle(lineWidth: 5.5, lineCap: .round))
+                        .trim(from: 0, to: restAndLow)
+                        .stroke(CarbonTheme.secondary, style: StrokeStyle(lineWidth: 7, lineCap: .round))
                         .rotationEffect(.degrees(-90))
                     Circle()
-                        .trim(
-                            from: min(0.85, snap.stress.restFraction + snap.stress.lowFraction),
-                            to: min(0.99, snap.stress.restFraction + snap.stress.lowFraction + max(0.06, snap.stress.mediumHighFraction))
-                        )
-                        .stroke(CarbonTheme.tertiary, style: StrokeStyle(lineWidth: 5.5, lineCap: .round))
+                        .trim(from: min(0.86, restAndLow), to: medAndHighEnd)
+                        .stroke(CarbonTheme.tertiary, style: StrokeStyle(lineWidth: 7, lineCap: .round))
                         .rotationEffect(.degrees(-90))
 
-                    Text("\(snap.stress.averageScore)")
-                        .font(CarbonTheme.Typography.monoTitleMd)
-                        .monospacedDigit()
-                        .contentTransition(.numericText())
-                        .foregroundStyle(CarbonTheme.tertiary)
+                    VStack(spacing: 1) {
+                        Text("\(snap.stress.averageScore)")
+                            .font(.system(size: 22, weight: .bold, design: .monospaced))
+                            .monospacedDigit()
+                            .contentTransition(.numericText())
+                            .foregroundStyle(CarbonTheme.tertiary)
+                        Text(tr("均压", "AVG"))
+                            .font(.system(size: 9.5, weight: .semibold))
+                            .foregroundStyle(CarbonTheme.onSurfaceVariant)
+                    }
                 }
-                .frame(width: 62, height: 62)
-                .frame(maxWidth: .infinity)
+                .frame(width: 88, height: 88)
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .center)
 
-                Spacer(minLength: 2)
+                VStack(spacing: 4) {
+                    MiniStressWaveformBars(values: snap.stress.stressSeries)
+                        .frame(height: 18)
 
-                MiniStressWaveformBars(values: snap.stress.stressSeries)
-                    .frame(height: 22)
-
-                HStack {
-                    Text("00:00")
-                    Spacer()
-                    Text(tr("放松 \(snap.stress.restDurationText)", "Rest \(snap.stress.restDurationText)"))
+                    HStack {
+                        Text("00:00")
+                        Spacer()
+                        Text(tr("放松 \(snap.stress.restDurationText)", "Rest \(snap.stress.restDurationText)"))
+                            .lineLimit(1)
+                    }
+                    .font(.system(size: 10))
+                    .foregroundStyle(CarbonTheme.onSurfaceVariant)
                 }
-                .font(.system(size: 10))
-                .foregroundStyle(CarbonTheme.onSurfaceVariant)
+                .frame(height: 36, alignment: .bottom)
             }
-            .frame(minHeight: 174)
+            .frame(minHeight: 192)
             .carbonCard(padding: 14)
         }
         .buttonStyle(CarbonPressableStyle())
     }
 
-    // Card 6: 步数 (Goal Progress Ring + Goal Number + 7-Day `✓` Streak)
+    // Card 6: 步数 (Centered 88pt Goal Progress Ring + Goal Subcaption + 7-Day `✓` Streak)
     private var stepsOverviewTile: some View {
         Button {
             onNavigate(.metricHistory(.steps))
@@ -696,57 +717,71 @@ struct MyDayView: View {
             VStack(alignment: .leading, spacing: CarbonTheme.Spacing.sm) {
                 tileHeader(title: tr("步数", "Steps"), symbol: "figure.walk", tint: CarbonTheme.secondary)
 
-                VStack(spacing: 3) {
-                    ZStack {
-                        Circle()
-                            .stroke(CarbonTheme.surfaceContainerHighest, lineWidth: 5.5)
-                        Circle()
-                            .trim(from: 0, to: max(0.04, snap.steps.goalProgress))
-                            .stroke(CarbonTheme.primary, style: StrokeStyle(lineWidth: 5.5, lineCap: .round))
-                            .rotationEffect(.degrees(-90))
+                ZStack {
+                    Circle()
+                        .stroke(CarbonTheme.surfaceContainerHighest, lineWidth: 7)
+                    Circle()
+                        .trim(from: 0, to: max(0.04, snap.steps.goalProgress))
+                        .stroke(CarbonTheme.primary, style: StrokeStyle(lineWidth: 7, lineCap: .round))
+                        .rotationEffect(.degrees(-90))
 
+                    VStack(spacing: 1.5) {
                         Text(snap.steps.formattedSteps)
-                            .font(.system(size: 14, weight: .bold, design: .monospaced))
+                            .font(.system(size: 16.5, weight: .bold, design: .monospaced))
                             .monospacedDigit()
                             .contentTransition(.numericText())
                             .foregroundStyle(CarbonTheme.onSurface)
                             .lineLimit(1)
-                            .minimumScaleFactor(0.7)
-                            .padding(.horizontal, 6)
+                            .minimumScaleFactor(0.72)
+                            .padding(.horizontal, 8)
+                        Text("/ \(snap.steps.formattedGoal)")
+                            .font(.system(size: 9.5, weight: .semibold, design: .monospaced))
+                            .monospacedDigit()
+                            .foregroundStyle(CarbonTheme.onSurfaceVariant)
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.8)
                     }
-                    .frame(width: 62, height: 62)
-
-                    Text(tr("目标 \(snap.steps.formattedGoal)", "Goal \(snap.steps.formattedGoal)"))
-                        .font(.system(size: 10, weight: .semibold, design: .monospaced))
-                        .foregroundStyle(CarbonTheme.onSurfaceVariant)
                 }
-                .frame(maxWidth: .infinity)
+                .frame(width: 88, height: 88)
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .center)
 
-                Spacer(minLength: 2)
-
-                if !snap.steps.recentWeekDays.isEmpty {
-                    HStack(spacing: 0) {
-                        ForEach(snap.steps.recentWeekDays) { day in
-                            VStack(spacing: 1) {
-                                if day.isGoalMet && !day.isToday {
-                                    Image(systemName: "checkmark")
-                                        .font(.system(size: 9, weight: .bold))
-                                        .foregroundStyle(CarbonTheme.secondary)
-                                } else {
-                                    Text(tl(day.shortWeekday))
-                                        .font(.system(size: 10, weight: day.isToday ? .bold : .regular))
-                                        .foregroundStyle(day.isToday ? CarbonTheme.primary : CarbonTheme.onSurfaceVariant)
+                VStack(spacing: 4) {
+                    if !snap.steps.recentWeekDays.isEmpty {
+                        HStack(spacing: 0) {
+                            ForEach(snap.steps.recentWeekDays) { day in
+                                ZStack {
+                                    if day.isGoalMet && !day.isToday {
+                                        Circle()
+                                            .fill(CarbonTheme.secondary.opacity(0.15))
+                                            .frame(width: 16, height: 16)
+                                        Image(systemName: "checkmark")
+                                            .font(.system(size: 8.5, weight: .bold))
+                                            .foregroundStyle(CarbonTheme.secondary)
+                                    } else {
+                                        Text(tl(day.shortWeekday))
+                                            .font(.system(size: 10, weight: day.isToday ? .bold : .medium))
+                                            .foregroundStyle(day.isToday ? CarbonTheme.primary : CarbonTheme.onSurfaceVariant)
+                                    }
                                 }
+                                .frame(maxWidth: .infinity)
+                                .frame(height: 18)
                             }
-                            .frame(maxWidth: .infinity)
                         }
                     }
-                }
-                Text(tr("过去 7 天达标记录", "Last 7 Days Streak"))
+
+                    HStack {
+                        Text(tr("7天达标", "7D Streak"))
+                        Spacer(minLength: 4)
+                        Text(tr("目标 \(snap.steps.formattedGoal)", "Goal \(snap.steps.formattedGoal)"))
+                            .monospacedDigit()
+                            .lineLimit(1)
+                    }
                     .font(.system(size: 10))
                     .foregroundStyle(CarbonTheme.onSurfaceVariant)
+                }
+                .frame(height: 36, alignment: .bottom)
             }
-            .frame(minHeight: 174)
+            .frame(minHeight: 192)
             .carbonCard(padding: 14)
         }
         .buttonStyle(CarbonPressableStyle())
