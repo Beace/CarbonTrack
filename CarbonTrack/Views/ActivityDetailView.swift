@@ -25,8 +25,8 @@ struct ActivityDetailView: View {
                 DucatiTopAccentLine(isSyncing: store.isLoadingActivityDetail)
 
                 CarbonDetailHeader(
-                    title: detail?.title ?? "运动分析",
-                    subtitle: detail?.subtitle ?? "正在读取逐秒采样...",
+                    title: detail.map { tl($0.title) } ?? tr("运动分析", "Activity Analysis"),
+                    subtitle: detail.map { tl($0.subtitle) } ?? tr("正在读取逐秒采样...", "Loading telemetry samples..."),
                     onBack: onBack
                 ) {
                     if detail != nil {
@@ -41,7 +41,7 @@ struct ActivityDetailView: View {
                                 .background(CarbonTheme.surfaceContainerHigh, in: Circle())
                         }
                         .buttonStyle(CarbonPressableStyle())
-                        .accessibilityLabel("分享运动海报")
+                        .accessibilityLabel(tr("分享运动海报", "Share Workout Poster"))
                     }
                 }
 
@@ -131,7 +131,7 @@ struct ActivityDetailView: View {
                         VStack(spacing: CarbonTheme.Spacing.md) {
                             ProgressView()
                                 .tint(CarbonTheme.primary)
-                            Text("正在从佳明中国拉取逐帧遥测与分段...")
+                            Text(tr("正在从\(store.activeGarminRegion.displayName)拉取逐帧遥测与分段...", "Loading frame telemetry & splits from \(store.activeGarminRegion.displayName)..."))
                                 .font(CarbonTheme.Typography.bodyMd)
                                 .foregroundStyle(CarbonTheme.onSurfaceVariant)
                         }
@@ -161,25 +161,10 @@ struct ActivityDetailView: View {
         .sheet(isPresented: $isShowingPosterSheet) {
             if let detail {
                 ActivityPosterShareSheet(
-                    poster: ActivityPosterData(
-                        userName: store.snapshot.userFullName,
-                        deviceCode: store.snapshot.deviceModelCode,
-                        title: detail.title,
-                        subtitle: detail.subtitle,
-                        benefitBadge: detail.primaryBenefitText,
-                        primaryLabel: detail.primaryMetricLabel,
-                        primaryValue: detail.distanceText,
-                        durationLabel: detail.routePoints.isEmpty ? "训练用时" : "移动用时",
-                        durationValue: detail.movingDurationText,
-                        thirdLabel: detail.thirdMetricLabel,
-                        thirdValue: detail.avgPaceText,
-                        fourthLabel: "热量 / 爬升",
-                        fourthValue: "\(detail.caloriesText) · \(detail.elevationGainText)",
-                        weatherText: detail.weather?.summaryLine,
-                        gearText: nil,
-                        routePoints: detail.routePoints,
-                        hrSeries: detail.hrSeries,
-                        zones: detail.hrZones
+                    poster: ActivityPosterBuilder.fromActivity(
+                        detail: detail,
+                        snapshot: store.snapshot,
+                        region: store.activeGarminRegion
                     )
                 )
             }
@@ -195,12 +180,12 @@ struct ActivityDetailView: View {
                     Image(systemName: "flame.fill")
                         .font(.system(size: 13))
                         .foregroundStyle(CarbonTheme.primary)
-                    Text(detail.primaryBenefitText)
+                    Text(tl(detail.primaryBenefitText))
                         .font(CarbonTheme.Typography.labelLg)
                         .foregroundStyle(CarbonTheme.onSurface)
                 }
                 Spacer()
-                Text(String(format: "有氧 TE %.1f · 无氧 TE %.1f", detail.aerobicTEScore, detail.anaerobicTEScore))
+                Text(tr(String(format: "有氧 TE %.1f · 无氧 TE %.1f", detail.aerobicTEScore, detail.anaerobicTEScore), String(format: "Aer TE %.1f · Anaer TE %.1f", detail.aerobicTEScore, detail.anaerobicTEScore)))
                     .font(CarbonTheme.Typography.monoSm)
                     .monospacedDigit()
                     .foregroundStyle(CarbonTheme.secondary)
@@ -217,7 +202,7 @@ struct ActivityDetailView: View {
                             .foregroundStyle(CarbonTheme.onSurfaceVariant)
                     }
                 } else {
-                    Text("\(detail.caloriesText) · 爬升 \(detail.elevationGainText) · 峰值心率 \(detail.maxHRText)")
+                    Text(tr("\(detail.caloriesText) · 爬升 \(detail.elevationGainText) · 峰值心率 \(detail.maxHRText)", "\(detail.caloriesText) · Elev \(detail.elevationGainText) · Max HR \(detail.maxHRText)"))
                         .font(.system(size: 11.5, design: .monospaced))
                         .foregroundStyle(CarbonTheme.onSurfaceVariant)
                 }
@@ -231,7 +216,7 @@ struct ActivityDetailView: View {
     private func coreSummaryRow(_ detail: RunningActivityDetail) -> some View {
         HStack(spacing: CarbonTheme.Spacing.sm) {
             VStack(alignment: .leading, spacing: CarbonTheme.Spacing.xs) {
-                Text(detail.primaryMetricLabel)
+                Text(tl(detail.primaryMetricLabel))
                     .font(CarbonTheme.Typography.bodySm)
                     .foregroundStyle(CarbonTheme.onSurfaceVariant)
                 Text(detail.distanceText)
@@ -245,19 +230,18 @@ struct ActivityDetailView: View {
             .carbonCard(topAccent: CarbonTheme.primary, padding: CarbonTheme.Spacing.md)
 
             VStack(alignment: .leading, spacing: CarbonTheme.Spacing.xs) {
-                Text(detail.routePoints.isEmpty ? "训练用时" : "移动用时")
+                Text(detail.routePoints.isEmpty ? tr("训练用时", "Duration") : tr("移动用时", "Moving Time"))
                     .font(CarbonTheme.Typography.bodySm)
                     .foregroundStyle(CarbonTheme.onSurfaceVariant)
                 Text(detail.movingDurationText)
                     .font(CarbonTheme.Typography.monoTitleMd)
                     .monospacedDigit()
-                    .contentTransition(.numericText())
                     .foregroundStyle(CarbonTheme.onSurface)
             }
             .carbonCard(padding: CarbonTheme.Spacing.md)
 
             VStack(alignment: .leading, spacing: CarbonTheme.Spacing.xs) {
-                Text(detail.thirdMetricLabel)
+                Text(tl(detail.thirdMetricLabel))
                     .font(CarbonTheme.Typography.bodySm)
                     .foregroundStyle(CarbonTheme.onSurfaceVariant)
                 Text(detail.avgPaceText)
@@ -305,15 +289,57 @@ struct ActivityDetailView: View {
         let (secValues, secColor, secUnit) = overlaySeries(for: detail, channel: activeChannel)
 
         return VStack(alignment: .leading, spacing: CarbonTheme.Spacing.md) {
-            HStack {
-                Text("多通道遥测曲线")
+            HStack(spacing: 8) {
+                Text(tr("多通道遥测曲线", "Multi-Channel Telemetry"))
                     .font(CarbonTheme.Typography.titleMd)
                     .foregroundStyle(CarbonTheme.onSurface)
-                Spacer()
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.85)
+                    .layoutPriority(1)
+                Spacer(minLength: 4)
                 Text(detail.chartSummaryText)
                     .font(.system(size: 12, weight: .semibold, design: .monospaced))
                     .monospacedDigit()
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.8)
                     .foregroundStyle(CarbonTheme.onSurfaceVariant)
+                TelemetryChartExpandButton(accessibilityTitle: tr("横屏查看运动多通道遥测曲线", "Expand Multi-Channel Telemetry")) {
+                    let presets: [TelemetryLandscapeChartSpec.SeriesPreset] = channels.map { ch in
+                        let (vals, col, unit) = overlaySeries(for: detail, channel: ch)
+                        var legends: [TelemetryLandscapeChartSpec.LegendItem] = [
+                            .init(tl(detail.hrRangeLegend), color: CarbonTheme.hr),
+                        ]
+                        if let lo = vals.min(), let hi = vals.max() {
+                            legends.append(.init("● \(ch.displayTitle) (\(Int(lo.rounded()))–\(Int(hi.rounded())) \(unit))", color: col))
+                        }
+                        return .init(
+                            id: ch.rawValue,
+                            chipTitle: tr("心率 × \(ch.displayTitle)", "HR × \(ch.displayTitle)"),
+                            summaryBadge: detail.chartSummaryText,
+                            series: [
+                                .init(values: detail.hrSeries, color: CarbonTheme.hr, lineWidth: 2.5, unitSuffix: "bpm", showAreaFill: true),
+                                .init(values: vals, color: col, lineWidth: 2.0, unitSuffix: unit),
+                            ],
+                            xAxisLabels: detail.xAxisLabels,
+                            legends: legends
+                        )
+                    }
+                    store.presentLandscapeChart(
+                        TelemetryLandscapeChartSpec(
+                            id: "activity-\(activityID)",
+                            title: tr("\(tl(detail.title)) · 遥测曲线", "\(tl(detail.title)) · Telemetry"),
+                            subtitle: detail.chartSummaryText,
+                            sfSymbol: "waveform.path.ecg",
+                            accentColor: CarbonTheme.primary,
+                            mode: .series(presets: presets, initialPresetID: activeChannel.rawValue),
+                            stats: [
+                                .init(label: tl(detail.primaryMetricLabel), value: detail.distanceText, color: CarbonTheme.primary),
+                                .init(label: detail.routePoints.isEmpty ? tr("训练用时", "Duration") : tr("移动用时", "Moving Time"), value: detail.movingDurationText, color: CarbonTheme.onSurface),
+                                .init(label: tl(detail.thirdMetricLabel), value: detail.avgPaceText, color: CarbonTheme.secondary),
+                            ]
+                        )
+                    )
+                }
             }
 
             if channels.count >= 2 {
@@ -327,7 +353,7 @@ struct ActivityDetailView: View {
                                     selectedOverlayChannel = ch
                                 }
                             } label: {
-                                Text("心率 × \(ch.rawValue)")
+                                Text(tr("心率 × \(ch.displayTitle)", "HR × \(ch.displayTitle)"))
                                     .font(.system(size: 11, weight: .semibold))
                                     .foregroundStyle(isChosen ? CarbonTheme.onPrimary : CarbonTheme.onSurfaceVariant)
                                     .padding(.horizontal, 10)
@@ -352,12 +378,12 @@ struct ActivityDetailView: View {
             .frame(height: 156)
 
             HStack {
-                Text(detail.hrRangeLegend)
+                Text(tl(detail.hrRangeLegend))
                     .font(CarbonTheme.Typography.bodySm)
                     .foregroundStyle(CarbonTheme.hr)
                 Spacer()
                 if let lo = secValues.min(), let hi = secValues.max() {
-                    Text("● \(activeChannel.rawValue) (\(Int(lo.rounded()))–\(Int(hi.rounded())) \(secUnit))")
+                    Text("● \(activeChannel.displayTitle) (\(Int(lo.rounded()))–\(Int(hi.rounded())) \(secUnit))")
                         .font(CarbonTheme.Typography.bodySm)
                         .foregroundStyle(secColor)
                 }
@@ -370,7 +396,7 @@ struct ActivityDetailView: View {
 
     private func hrZonesCard(_ detail: RunningActivityDetail) -> some View {
         VStack(alignment: .leading, spacing: CarbonTheme.Spacing.md) {
-            Text("心率五区间时长 (Z1–Z5)")
+            Text(tr("心率五区间时长 (Z1–Z5)", "Heart Rate Zones (Z1–Z5)"))
                 .font(CarbonTheme.Typography.titleMd)
                 .foregroundStyle(CarbonTheme.onSurface)
 
@@ -394,18 +420,18 @@ struct ActivityDetailView: View {
     private func dynamicsAndGearCard(_ detail: RunningActivityDetail) -> some View {
         VStack(alignment: .leading, spacing: CarbonTheme.Spacing.md) {
             HStack {
-                Text("跑姿动力学与能耗")
+                Text(tr("跑姿动力学与能耗", "Running Dynamics & Energy"))
                     .font(CarbonTheme.Typography.titleMd)
                     .foregroundStyle(CarbonTheme.onSurface)
                 Spacer()
-                Text("\(detail.caloriesText) · 爬升 \(detail.elevationGainText)")
+                Text(tr("\(detail.caloriesText) · 爬升 \(detail.elevationGainText)", "\(detail.caloriesText) · Elev \(detail.elevationGainText)"))
                     .font(CarbonTheme.Typography.monoSm)
                     .foregroundStyle(CarbonTheme.secondary)
             }
 
             HStack(spacing: CarbonTheme.Spacing.md) {
                 VStack(alignment: .leading, spacing: CarbonTheme.Spacing.xs) {
-                    Text("平均步频 / 步幅")
+                    Text(tr("平均步频 / 步幅", "Cadence / Stride"))
                         .font(CarbonTheme.Typography.bodySm)
                         .foregroundStyle(CarbonTheme.onSurfaceVariant)
                     Text(detail.cadenceStrideText)
@@ -416,7 +442,7 @@ struct ActivityDetailView: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
 
                 VStack(alignment: .leading, spacing: CarbonTheme.Spacing.xs) {
-                    Text("触地 / 垂直振幅")
+                    Text(tr("触地 / 垂直振幅", "GCT / Vertical Osc."))
                         .font(CarbonTheme.Typography.bodySm)
                         .foregroundStyle(CarbonTheme.onSurfaceVariant)
                     Text(detail.groundContactOscillationText)
@@ -435,21 +461,21 @@ struct ActivityDetailView: View {
     private func lapsTableCard(_ detail: RunningActivityDetail) -> some View {
         VStack(alignment: .leading, spacing: CarbonTheme.Spacing.md) {
             HStack {
-                Text("每公里分段")
+                Text(tr("每公里分段", "1 km Splits"))
                     .font(CarbonTheme.Typography.titleMd)
                     .foregroundStyle(CarbonTheme.onSurface)
                 Spacer()
-                Text(detail.totalLapsText)
+                Text(tl(detail.totalLapsText))
                     .font(CarbonTheme.Typography.bodySm)
                     .foregroundStyle(CarbonTheme.primary)
             }
 
             VStack(spacing: CarbonTheme.Spacing.sm) {
                 HStack {
-                    Text("圈数").frame(width: 48, alignment: .leading)
-                    Text("配速").frame(maxWidth: .infinity, alignment: .leading)
-                    Text("心率").frame(maxWidth: .infinity, alignment: .leading)
-                    Text("功率").frame(width: 68, alignment: .trailing)
+                    Text(tr("圈数", "Lap")).frame(width: 48, alignment: .leading)
+                    Text(tr("配速", "Pace")).frame(maxWidth: .infinity, alignment: .leading)
+                    Text(tr("心率", "HR")).frame(maxWidth: .infinity, alignment: .leading)
+                    Text(tr("功率", "Power")).frame(width: 68, alignment: .trailing)
                 }
                 .font(CarbonTheme.Typography.labelSm)
                 .foregroundStyle(CarbonTheme.onSurfaceVariant)

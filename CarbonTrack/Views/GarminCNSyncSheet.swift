@@ -2,7 +2,7 @@ import SwiftUI
 import UniformTypeIdentifiers
 import WebKit
 
-/// Garmin China (`garmin.cn`) Connection, Live Sync & Interactive SSO WebView Sheet.
+/// Account, Language Switcher, Garmin China (`garmin.cn`) & Garmin Global (`garmin.com`) SSO Sheet.
 struct GarminCNSyncSheet: View {
     @Bindable var store: CarbonTrackStore
     @Environment(\.dismiss) private var dismiss
@@ -16,16 +16,27 @@ struct GarminCNSyncSheet: View {
     @State private var localError: String?
     @State private var authOverlayPhase: GarminAuthOverlayPhase = .idle
     @Namespace private var themePillNS
+    @Namespace private var langPillNS
+    @Namespace private var regionPillNS
 
     enum ManualCredentialKind: String, CaseIterable, Identifiable {
-        case serviceTicket = "ST 服务票据"
-        case personalAPIKey = "Personal API Key"
-        case bearerToken = "Bearer Token"
+        case serviceTicket
+        case personalAPIKey
+        case bearerToken
 
         var id: String { rawValue }
+
+        var title: String {
+            switch self {
+            case .serviceTicket: tr("ST 服务票据", "ST Ticket")
+            case .personalAPIKey: "Personal API Key"
+            case .bearerToken: "Bearer Token"
+            }
+        }
     }
 
     var body: some View {
+        let _ = store.resolvedLanguage
         ZStack {
             NavigationStack {
                 ZStack {
@@ -34,19 +45,20 @@ struct GarminCNSyncSheet: View {
                     ScrollView {
                         VStack(alignment: .leading, spacing: CarbonTheme.Spacing.lg) {
                             connectionStatusCard
+                            languagePreferenceCard
                             appearanceThemeCard
-                            historyCacheAndICloudCard
                             primaryActionsCard
+                            historyCacheAndICloudCard
                             advancedImportSection
                         }
                         .padding(CarbonTheme.Spacing.pageMargin)
                     }
                 }
-                .navigationTitle("佳明中国 · garmin.cn")
+                .navigationTitle(tr("账号与偏好设置", "Account & Preferences"))
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar {
                     ToolbarItem(placement: .topBarTrailing) {
-                        Button("完成") {
+                        Button(tr("完成", "Done")) {
                             dismiss()
                         }
                         .foregroundStyle(CarbonTheme.primary)
@@ -54,22 +66,28 @@ struct GarminCNSyncSheet: View {
                     }
                 }
                 .fullScreenCover(isPresented: $isShowingWebLogin) {
-                    GarminCNWebLoginSheet { capturedTicket in
+                    let targetRegion = store.selectedLoginRegion
+                    GarminCNWebLoginSheet(
+                        region: targetRegion,
+                        language: store.resolvedLanguage
+                    ) { capturedTicket in
                         CarbonHaptics.tapLight()
                         isShowingWebLogin = false
                         runAuthorizationFlow(
-                            endpoint: "sso.garmin.cn",
-                            subtitle: "佳明中国官方安全授权",
+                            endpoint: targetRegion.ssoHost,
+                            subtitle: targetRegion.authSubtitle,
                             minimumAuthorizingMs: 920,
                             dismissOnCompletion: true
                         ) { onTokenExchanged in
                             try await store.connectWithServiceTicket(
                                 capturedTicket,
+                                region: targetRegion,
                                 onTokenExchanged: onTokenExchanged
                             )
                         }
                     }
                     .preferredColorScheme(store.appearanceMode.preferredColorScheme)
+                    .environment(\.locale, store.resolvedLanguage.locale)
                 }
                 .fileImporter(
                     isPresented: $isShowingICloudFolderPicker,
@@ -82,7 +100,10 @@ struct GarminCNSyncSheet: View {
                             Task { await store.bindICloudDriveFolder(folderURL) }
                         }
                     case let .failure(error):
-                        localError = "选择 iCloud 文件夹失败：\(error.localizedDescription)"
+                        localError = tr(
+                            "选择 iCloud 文件夹失败：\(error.localizedDescription)",
+                            "Failed selecting iCloud folder: \(error.localizedDescription)"
+                        )
                     }
                 }
             }
@@ -97,14 +118,16 @@ struct GarminCNSyncSheet: View {
                     .zIndex(20)
             }
         }
+        .id(store.resolvedLanguage)
+        .environment(\.locale, store.resolvedLanguage.locale)
         .interactiveDismissDisabled(authOverlayPhase.isVisible)
         #if DEBUG
         .onAppear {
             let args = ProcessInfo.processInfo.arguments
             if args.contains("--preview-auth-authorizing") {
                 authOverlayPhase = .authorizing(
-                    endpoint: "sso.garmin.cn",
-                    subtitle: "佳明中国官方安全授权"
+                    endpoint: store.selectedLoginRegion.ssoHost,
+                    subtitle: store.selectedLoginRegion.authSubtitle
                 )
             } else if args.contains("--preview-auth-succeeded") {
                 authOverlayPhase = .authorizedSyncing
@@ -113,6 +136,462 @@ struct GarminCNSyncSheet: View {
             }
         }
         #endif
+    }
+
+    // MARK: - Language Preference Selector Card (System Default -> Fallback English)
+
+    private var languagePreferenceCard: some View {
+        VStack(alignment: .leading, spacing: CarbonTheme.Spacing.md) {
+            HStack {
+                HStack(spacing: 6) {
+                    Image(systemName: "globe")
+                        .font(.system(size: 14, weight: .semibold))
+                        .foregroundStyle(CarbonTheme.secondary)
+                    Text(tr("显示语言", "Language"))
+                        .font(CarbonTheme.Typography.titleMd)
+                        .foregroundStyle(CarbonTheme.onSurface)
+                }
+                Spacer()
+                Text(
+                    store.languageMode == .system
+                        ? tr("跟随系统 · 当前中文", "System · English Fallback")
+                        : "\(store.resolvedLanguage.displayName)"
+                )
+                .font(CarbonTheme.Typography.bodySm)
+                .foregroundStyle(CarbonTheme.onSurfaceVariant)
+            }
+
+            HStack(spacing: 6) {
+                ForEach(CarbonLanguageMode.allCases) { mode in
+                    let active = store.languageMode == mode
+                    Button {
+                        store.setLanguageMode(mode)
+                    } label: {
+                        Text(mode.pillTitle(resolved: store.resolvedLanguage))
+                            .font(CarbonTheme.Typography.labelSm)
+                            .foregroundStyle(active ? CarbonTheme.onPrimary : CarbonTheme.onSurfaceVariant)
+                            .frame(maxWidth: .infinity)
+                            .padding(.vertical, 9)
+                            .background {
+                                if active {
+                                    Capsule()
+                                        .fill(CarbonTheme.primary)
+                                        .matchedGeometryEffect(id: "languageModePill", in: langPillNS)
+                                }
+                            }
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+            .padding(4)
+            .background(CarbonTheme.surfaceContainerLowest, in: Capsule())
+            .overlay {
+                Capsule().strokeBorder(CarbonTheme.outlineVariant, lineWidth: 1)
+            }
+        }
+        .carbonCard()
+    }
+
+    // MARK: - Appearance Theme Selector Card (Defaults to `.system` Follow System)
+
+    private var appearanceThemeCard: some View {
+        VStack(alignment: .leading, spacing: CarbonTheme.Spacing.md) {
+            HStack {
+                HStack(spacing: 6) {
+                    Image(systemName: store.appearanceMode.sfSymbol)
+                        .font(.system(size: 14, weight: .semibold))
+                        .foregroundStyle(CarbonTheme.primary)
+                    Text(tr("外观主题", "Appearance"))
+                        .font(CarbonTheme.Typography.titleMd)
+                        .foregroundStyle(CarbonTheme.onSurface)
+                }
+                Spacer()
+                Text(
+                    store.appearanceMode == .system
+                        ? tr("默认跟随 iOS 系统", "Follows iOS System")
+                        : store.appearanceMode.title
+                )
+                .font(CarbonTheme.Typography.bodySm)
+                .foregroundStyle(CarbonTheme.onSurfaceVariant)
+            }
+
+            HStack(spacing: 6) {
+                ForEach(CarbonAppearanceMode.allCases) { mode in
+                    let active = store.appearanceMode == mode
+                    Button {
+                        store.setAppearanceMode(mode)
+                    } label: {
+                        HStack(spacing: 5) {
+                            Image(systemName: mode.sfSymbol)
+                                .font(.system(size: 12, weight: .semibold))
+                            Text(mode.title)
+                                .font(CarbonTheme.Typography.labelSm)
+                                .lineLimit(1)
+                                .minimumScaleFactor(0.8)
+                        }
+                        .foregroundStyle(active ? CarbonTheme.onPrimary : CarbonTheme.onSurfaceVariant)
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 9)
+                        .background {
+                            if active {
+                                Capsule()
+                                    .fill(CarbonTheme.primary)
+                                    .matchedGeometryEffect(id: "appearanceModePill", in: themePillNS)
+                            }
+                        }
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+            .padding(4)
+            .background(CarbonTheme.surfaceContainerLowest, in: Capsule())
+            .overlay {
+                Capsule().strokeBorder(CarbonTheme.outlineVariant, lineWidth: 1)
+            }
+        }
+        .carbonCard()
+    }
+
+    // MARK: - Connection Status & Dual-Region (`garmin.cn` / `garmin.com`) Selector Card
+
+    private var connectionStatusCard: some View {
+        let connectedRegion = store.session?.region
+        let activeRegion = store.activeGarminRegion
+
+        return VStack(alignment: .leading, spacing: CarbonTheme.Spacing.md) {
+            HStack {
+                HStack(spacing: CarbonTheme.Spacing.sm) {
+                    Circle()
+                        .fill(store.isConnectedToGarminCN ? CarbonTheme.secondary : CarbonTheme.tertiary)
+                        .frame(width: 10, height: 10)
+                    Text(
+                        store.isConnectedToGarminCN
+                            ? tr(
+                                "已连接\(activeRegion.displayName) (\(activeRegion.domainSuffix))",
+                                "Connected · \(activeRegion.displayName) (\(activeRegion.domainSuffix))"
+                            )
+                            : tr("当前为离线演示模式", "Offline Demo Mode")
+                    )
+                    .font(CarbonTheme.Typography.titleMd)
+                    .foregroundStyle(CarbonTheme.onSurface)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.82)
+                }
+                Spacer(minLength: 4)
+                if store.isConnectedToGarminCN, let reg = connectedRegion {
+                    Button {
+                        runAuthorizationFlow(
+                            endpoint: reg.ssoHost,
+                            subtitle: reg.authSubtitle,
+                            minimumAuthorizingMs: 720,
+                            dismissOnCompletion: false
+                        ) { onVerified in
+                            try await store.verifyActiveAuthorization(onVerified: onVerified)
+                        }
+                    } label: {
+                        HStack(spacing: 4) {
+                            Image(systemName: "checkmark.shield.fill")
+                                .font(.system(size: 11, weight: .bold))
+                            Text(tr("\(reg.shortBadgeCode) 在线", "\(reg.shortBadgeCode) LIVE"))
+                                .font(CarbonTheme.Typography.labelSm)
+                                .monospacedDigit()
+                        }
+                        .foregroundStyle(CarbonTheme.onSecondaryContainer)
+                        .padding(.horizontal, CarbonTheme.Spacing.sm)
+                        .padding(.vertical, CarbonTheme.Spacing.xs)
+                        .background(CarbonTheme.secondaryContainer, in: Capsule())
+                    }
+                    .buttonStyle(CarbonPressableStyle(pressedScale: 0.94))
+                    .disabled(store.isSyncing || authOverlayPhase.isVisible)
+                    .accessibilityLabel(tr("佳明在线，点击重新校验安全授权", "Garmin connected, tap to verify session"))
+                } else {
+                    CarbonStatusBadge(
+                        text: "DEMO",
+                        background: CarbonTheme.surfaceContainerHigh,
+                        foreground: CarbonTheme.onSurfaceVariant
+                    )
+                }
+            }
+
+            // Dual-Region SSO Endpoint Switcher (`garmin.cn` <-> `garmin.com`)
+            VStack(alignment: .leading, spacing: 6) {
+                Text(tr("佳明账号服务区域 (支持中国区与海外区 SSO)", "Garmin Account Region (China & Global SSO)"))
+                    .font(.system(size: 11.5, weight: .medium))
+                    .foregroundStyle(CarbonTheme.onSurfaceVariant)
+
+                HStack(spacing: 6) {
+                    ForEach(GarminRegion.allCases) { reg in
+                        let isSelected = store.selectedLoginRegion == reg
+                        Button {
+                            store.setLoginRegion(reg)
+                        } label: {
+                            HStack(spacing: 5) {
+                                Image(systemName: reg == .china ? "location.circle.fill" : "globe.americas.fill")
+                                    .font(.system(size: 12, weight: .semibold))
+                                Text(reg.pickerTitle)
+                                    .font(CarbonTheme.Typography.labelSm)
+                                    .lineLimit(1)
+                                    .minimumScaleFactor(0.85)
+                            }
+                            .foregroundStyle(isSelected ? CarbonTheme.onPrimary : CarbonTheme.onSurfaceVariant)
+                            .frame(maxWidth: .infinity)
+                            .padding(.vertical, 8.5)
+                            .background {
+                                if isSelected {
+                                    Capsule()
+                                        .fill(CarbonTheme.primary)
+                                        .matchedGeometryEffect(id: "garminRegionPill", in: regionPillNS)
+                                }
+                            }
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+                .padding(4)
+                .background(CarbonTheme.surfaceContainerLowest, in: Capsule())
+                .overlay {
+                    Capsule().strokeBorder(CarbonTheme.outlineVariant, lineWidth: 1)
+                }
+            }
+
+            if store.isConnectedToGarminCN {
+                HStack(spacing: 14) {
+                    CarbonAvatarView(
+                        imageData: store.snapshot.userAvatarData,
+                        fallbackInitial: store.snapshot.userInitial,
+                        size: 54,
+                        userLevel: store.snapshot.userLevel
+                    )
+                    VStack(alignment: .leading, spacing: 4) {
+                        HStack(spacing: 8) {
+                            Text(store.snapshot.userFullName)
+                                .font(CarbonTheme.Typography.headlineMd)
+                                .foregroundStyle(CarbonTheme.onSurface)
+
+                            if let lvl = store.snapshot.userLevel {
+                                Text(
+                                    tr(
+                                        "\(lvl.shortBadgeText) · \(GarminFormatter.groupedInteger(lvl.totalPoints)) 分",
+                                        "\(lvl.shortBadgeText) · \(GarminFormatter.groupedInteger(lvl.totalPoints)) pts"
+                                    )
+                                )
+                                .font(Font(UIFont.monospacedSystemFont(ofSize: 11, weight: .bold)))
+                                .foregroundStyle(CarbonTheme.tertiary)
+                                .padding(.horizontal, 7)
+                                .padding(.vertical, 2.5)
+                                .background(CarbonTheme.tertiary.opacity(0.14), in: Capsule())
+                                .overlay {
+                                    Capsule().strokeBorder(CarbonTheme.tertiary.opacity(0.4), lineWidth: 0.8)
+                                }
+                            }
+                        }
+                        Text(
+                            tr(
+                                "设备：\(CarbonTelemetryTranslator.localize(store.snapshot.deviceShortLabel))",
+                                "Device: \(CarbonTelemetryTranslator.localize(store.snapshot.deviceShortLabel))"
+                            )
+                        )
+                        .font(CarbonTheme.Typography.bodySm)
+                        .foregroundStyle(CarbonTheme.onSurfaceVariant)
+                    }
+                    Spacer()
+                }
+                .padding(.vertical, 2)
+
+                if let lvl = store.snapshot.userLevel {
+                    VStack(alignment: .leading, spacing: 7) {
+                        HStack {
+                            HStack(spacing: 5) {
+                                Image(systemName: "medal.star.fill")
+                                    .font(.system(size: 12, weight: .semibold))
+                                    .foregroundStyle(CarbonTheme.tertiary)
+                                Text(tr("佳明徽章等级进度", "Garmin Badge Level"))
+                                    .font(CarbonTheme.Typography.labelSm)
+                                    .foregroundStyle(CarbonTheme.onSurface)
+                            }
+                            Spacer()
+                            Text(
+                                lvl.isMaxLevel
+                                    ? tr("最高传奇段位 Lv.10", "Max Legend Tier Lv.10")
+                                    : tr(
+                                        "距 Lv.\(min(10, lvl.level + 1)) 还差 \(GarminFormatter.groupedInteger(lvl.pointsToNextLevel)) 分",
+                                        "\(GarminFormatter.groupedInteger(lvl.pointsToNextLevel)) pts to Lv.\(min(10, lvl.level + 1))"
+                                    )
+                            )
+                            .font(Font(UIFont.monospacedSystemFont(ofSize: 11, weight: .semibold)))
+                            .foregroundStyle(CarbonTheme.primary)
+                        }
+
+                        GeometryReader { proxy in
+                            ZStack(alignment: .leading) {
+                                Capsule()
+                                    .fill(CarbonTheme.surfaceContainerHighest)
+                                Capsule()
+                                    .fill(
+                                        LinearGradient(
+                                            colors: [CarbonTheme.primaryContainer, CarbonTheme.primary, CarbonTheme.tertiary],
+                                            startPoint: .leading,
+                                            endPoint: .trailing
+                                        )
+                                    )
+                                    .frame(width: max(10, proxy.size.width * lvl.tierProgress))
+                            }
+                        }
+                        .frame(height: 6)
+
+                        HStack {
+                            Text(
+                                tr(
+                                    "Lv.\(lvl.level) (\(GarminFormatter.groupedInteger(lvl.currentTierMinPoints)) 分)",
+                                    "Lv.\(lvl.level) (\(GarminFormatter.groupedInteger(lvl.currentTierMinPoints)) pts)"
+                                )
+                            )
+                            Spacer()
+                            Text(
+                                tr(
+                                    "当前 \(GarminFormatter.groupedInteger(lvl.totalPoints)) / \(GarminFormatter.groupedInteger(lvl.nextTierPoints)) 分",
+                                    "\(GarminFormatter.groupedInteger(lvl.totalPoints)) / \(GarminFormatter.groupedInteger(lvl.nextTierPoints)) pts"
+                                )
+                            )
+                        }
+                        .font(Font(UIFont.monospacedSystemFont(ofSize: 10.5, weight: .medium)))
+                        .foregroundStyle(CarbonTheme.onSurfaceVariant)
+                    }
+                    .padding(CarbonTheme.Spacing.md)
+                    .background(CarbonTheme.surfaceContainerLowest, in: RoundedRectangle(cornerRadius: CarbonTheme.Radius.md))
+                    .overlay {
+                        RoundedRectangle(cornerRadius: CarbonTheme.Radius.md)
+                            .strokeBorder(CarbonTheme.outlineVariant, lineWidth: 1)
+                    }
+                }
+
+                HStack(spacing: 8) {
+                    Image(systemName: "dot.radiowaves.left.and.right")
+                        .font(.system(size: 13, weight: .semibold))
+                        .foregroundStyle(store.bleHeartRate.isStreamingLive ? CarbonTheme.secondary : CarbonTheme.primary)
+                        .symbolEffect(.pulse, isActive: store.bleHeartRate.isStreamingLive)
+                    Text(store.bleHeartRate.statusSummaryText)
+                        .font(Font(UIFont.monospacedSystemFont(ofSize: 11.5, weight: .medium)))
+                        .foregroundStyle(store.bleHeartRate.isStreamingLive ? CarbonTheme.secondary : CarbonTheme.onSurfaceVariant)
+                        .lineLimit(2)
+                    Spacer(minLength: 0)
+                }
+                .padding(10)
+                .background(CarbonTheme.surfaceContainerLowest, in: RoundedRectangle(cornerRadius: CarbonTheme.Radius.md))
+                .overlay {
+                    RoundedRectangle(cornerRadius: CarbonTheme.Radius.md)
+                        .strokeBorder(
+                            store.bleHeartRate.isStreamingLive ? CarbonTheme.secondary.opacity(0.45) : CarbonTheme.outlineVariant,
+                            lineWidth: 1
+                        )
+                }
+            } else {
+                Text(
+                    tr(
+                        "支持佳明中国区 (sso.garmin.cn) 与佳明海外区 (sso.garmin.com) 官方安全登录，令牌仅加密保存在本机 iOS 钥匙串中。",
+                        "Sign in directly via Garmin China (sso.garmin.cn) or Garmin Global (sso.garmin.com) official SSO. OAuth tokens stay encrypted in iOS Keychain."
+                    )
+                )
+                .font(CarbonTheme.Typography.bodySm)
+                .foregroundStyle(CarbonTheme.onSurfaceVariant)
+            }
+
+            if let err = localError ?? store.lastSyncErrorMessage {
+                Text(err)
+                    .font(CarbonTheme.Typography.bodySm)
+                    .foregroundStyle(CarbonTheme.error)
+                    .padding(CarbonTheme.Spacing.sm)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .background(CarbonTheme.errorContainer, in: RoundedRectangle(cornerRadius: CarbonTheme.Radius.base))
+            }
+        }
+        .carbonCard(topAccent: CarbonTheme.primary, hasCarbonWeave: true)
+    }
+
+    // MARK: - Primary Login / Sync Buttons
+
+    private var primaryLoginButtonTitle: String {
+        let target = store.selectedLoginRegion
+        if let active = store.session?.region {
+            if active == target {
+                return tr(
+                    "重新登录\(target.displayName) (\(target.domainSuffix))",
+                    "Reconnect \(target.displayName) (\(target.domainSuffix))"
+                )
+            } else {
+                return tr(
+                    "切换并登录\(target.displayName) (\(target.ssoHost))",
+                    "Switch to \(target.displayName) (\(target.ssoHost))"
+                )
+            }
+        }
+        return tr(
+            "登录\(target.displayName)账号 (\(target.ssoHost))",
+            "Sign in with \(target.displayName) (\(target.ssoHost))"
+        )
+    }
+
+    private var primaryActionsCard: some View {
+        VStack(alignment: .leading, spacing: CarbonTheme.Spacing.md) {
+            Button {
+                localError = nil
+                isShowingWebLogin = true
+            } label: {
+                HStack(spacing: CarbonTheme.Spacing.sm) {
+                    Image(systemName: "person.badge.key.fill")
+                    Text(primaryLoginButtonTitle)
+                        .font(CarbonTheme.Typography.labelLg)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.82)
+                }
+                .foregroundStyle(CarbonTheme.onPrimary)
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, 13)
+                .background(CarbonTheme.primary, in: Capsule())
+            }
+            .buttonStyle(CarbonPressableStyle())
+            .disabled(store.isSyncing || authOverlayPhase.isVisible)
+
+            if store.isConnectedToGarminCN {
+                HStack(spacing: CarbonTheme.Spacing.sm) {
+                    Button {
+                        Task { await store.syncNow() }
+                    } label: {
+                        HStack(spacing: CarbonTheme.Spacing.xs) {
+                            if store.isSyncing {
+                                ProgressView().controlSize(.small).tint(CarbonTheme.primary)
+                            } else {
+                                Image(systemName: "arrow.triangle.2.circlepath")
+                                    .foregroundStyle(CarbonTheme.primary)
+                            }
+                            Text(store.isSyncing ? tr("同步中...", "Syncing...") : tr("立即刷新遥测", "Sync Now"))
+                                .font(CarbonTheme.Typography.labelLg)
+                                .foregroundStyle(CarbonTheme.onSurface)
+                        }
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 11)
+                        .background(CarbonTheme.surfaceContainerHigh, in: Capsule())
+                        .overlay { Capsule().strokeBorder(CarbonTheme.outlineVariant, lineWidth: 1) }
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(store.isSyncing)
+
+                    Button {
+                        store.disconnectAndRestoreDemo()
+                    } label: {
+                        Text(tr("退出登录", "Sign Out"))
+                            .font(CarbonTheme.Typography.labelSm)
+                            .foregroundStyle(CarbonTheme.error)
+                            .padding(.horizontal, CarbonTheme.Spacing.md)
+                            .padding(.vertical, 12)
+                            .background(CarbonTheme.surfaceContainerHigh, in: Capsule())
+                            .overlay { Capsule().strokeBorder(CarbonTheme.outlineVariant, lineWidth: 1) }
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+        }
+        .carbonCard()
     }
 
     // MARK: - Persistent Curve Cache & iCloud Drive Multi-Device Sync Card
@@ -125,7 +604,7 @@ struct GarminCNSyncSheet: View {
                     Image(systemName: status.isCloudEnabled ? "icloud.fill" : "externaldrive.fill.badge.checkmark")
                         .font(.system(size: 14, weight: .semibold))
                         .foregroundStyle(status.isCloudEnabled ? CarbonTheme.secondary : CarbonTheme.primary)
-                    Text("历史曲线缓存与 iCloud 同步")
+                    Text(tr("历史曲线缓存与 iCloud 同步", "Curve Cache & iCloud Sync"))
                         .font(CarbonTheme.Typography.titleMd)
                         .foregroundStyle(CarbonTheme.onSurface)
                 }
@@ -138,9 +617,18 @@ struct GarminCNSyncSheet: View {
             }
 
             HStack(spacing: CarbonTheme.Spacing.sm) {
-                cacheStatPill(label: "已缓存曲线", value: "\(store.cachedTrendCount) 条")
-                cacheStatPill(label: "历史日记录", value: "\(store.cachedDailySummaryCount) 天")
-                cacheStatPill(label: "缓存体积", value: store.historyCacheSizeText)
+                cacheStatPill(
+                    label: tr("已缓存曲线", "Cached Curves"),
+                    value: tr("\(store.cachedTrendCount) 条", "\(store.cachedTrendCount)")
+                )
+                cacheStatPill(
+                    label: tr("历史日记录", "Daily Records"),
+                    value: tr("\(store.cachedDailySummaryCount) 天", "\(store.cachedDailySummaryCount) d")
+                )
+                cacheStatPill(
+                    label: tr("缓存体积", "Archive Size"),
+                    value: store.historyCacheSizeText
+                )
             }
 
             if status.isCloudEnabled {
@@ -150,20 +638,25 @@ struct GarminCNSyncSheet: View {
                         .foregroundStyle(CarbonTheme.secondary)
                     let folderText = status.folderDisplayName ?? "iCloud Drive"
                     let syncTimeText: String = {
-                        guard let t = status.lastSyncedAt else { return "已就绪" }
+                        guard let t = status.lastSyncedAt else { return tr("已就绪", "Ready") }
                         let fmt = DateFormatter()
                         fmt.dateFormat = "HH:mm"
-                        return "已同步 \(fmt.string(from: t))"
+                        return tr("已同步 \(fmt.string(from: t))", "Synced \(fmt.string(from: t))")
                     }()
-                    Text("同步目录：\(folderText) · \(syncTimeText)")
+                    Text(tr("同步目录：\(folderText) · \(syncTimeText)", "Folder: \(folderText) · \(syncTimeText)"))
                         .font(CarbonTheme.Typography.bodySm)
                         .foregroundStyle(CarbonTheme.onSurfaceVariant)
                     Spacer()
                 }
             } else {
-                Text("过往年份和历史日期的曲线已自动永久缓存在本地，无需重复拉取 API。绑定 iCloud Drive 中的任意文件夹（如「CarbonTrack」），即可在多台 iPhone / iPad 间自动无损合并同步历史数据。")
-                    .font(CarbonTheme.Typography.bodySm)
-                    .foregroundStyle(CarbonTheme.onSurfaceVariant)
+                Text(
+                    tr(
+                        "过往年份和历史日期的曲线已自动永久缓存在本地。绑定 iCloud Drive 中的任意文件夹，即可在多台 iPhone / iPad 间无损合并同步历史数据。",
+                        "Past years and historical curves are cached locally forever. Bind any iCloud Drive folder to merge history seamlessly across your iPhone and iPad."
+                    )
+                )
+                .font(CarbonTheme.Typography.bodySm)
+                .foregroundStyle(CarbonTheme.onSurfaceVariant)
             }
 
             if let cloudErr = status.lastError {
@@ -183,7 +676,7 @@ struct GarminCNSyncSheet: View {
                             } else {
                                 Image(systemName: "arrow.triangle.2.circlepath.icloud.fill")
                             }
-                            Text(store.isSyncingICloud ? "同步中..." : "立即合并同步")
+                            Text(store.isSyncingICloud ? tr("同步中...", "Syncing...") : tr("立即合并同步", "Merge & Sync"))
                                 .font(CarbonTheme.Typography.labelSm)
                         }
                         .foregroundStyle(CarbonTheme.onPrimary)
@@ -197,7 +690,7 @@ struct GarminCNSyncSheet: View {
                     Button {
                         isShowingICloudFolderPicker = true
                     } label: {
-                        Text("更换目录")
+                        Text(tr("更换目录", "Folder"))
                             .font(CarbonTheme.Typography.labelSm)
                             .foregroundStyle(CarbonTheme.onSurface)
                             .padding(.horizontal, 12)
@@ -209,7 +702,7 @@ struct GarminCNSyncSheet: View {
                     Button {
                         store.unbindICloudDriveFolder()
                     } label: {
-                        Text("解绑")
+                        Text(tr("解绑", "Unbind"))
                             .font(CarbonTheme.Typography.labelSm)
                             .foregroundStyle(CarbonTheme.error)
                             .padding(.horizontal, 12)
@@ -225,7 +718,7 @@ struct GarminCNSyncSheet: View {
                     } label: {
                         HStack(spacing: 6) {
                             Image(systemName: "icloud.and.arrow.up.fill")
-                            Text("绑定 iCloud Drive 同步文件夹")
+                            Text(tr("绑定 iCloud Drive 同步文件夹", "Bind iCloud Drive Folder"))
                                 .font(CarbonTheme.Typography.labelSm)
                         }
                         .foregroundStyle(CarbonTheme.onPrimary)
@@ -239,7 +732,7 @@ struct GarminCNSyncSheet: View {
                         Button {
                             store.clearHistoryCache()
                         } label: {
-                            Text("清缓存")
+                            Text(tr("清缓存", "Clear"))
                                 .font(CarbonTheme.Typography.labelSm)
                                 .foregroundStyle(CarbonTheme.onSurfaceVariant)
                                 .padding(.horizontal, 12)
@@ -270,313 +763,18 @@ struct GarminCNSyncSheet: View {
         .background(CarbonTheme.surfaceContainerLowest, in: RoundedRectangle(cornerRadius: CarbonTheme.Radius.md))
     }
 
-    // MARK: - Appearance Theme Selector Card (Defaults to `.system` Follow System)
-
-    private var appearanceThemeCard: some View {
-        VStack(alignment: .leading, spacing: CarbonTheme.Spacing.md) {
-            HStack {
-                HStack(spacing: 6) {
-                    Image(systemName: store.appearanceMode.sfSymbol)
-                        .font(.system(size: 14, weight: .semibold))
-                        .foregroundStyle(CarbonTheme.primary)
-                    Text("外观主题")
-                        .font(CarbonTheme.Typography.titleMd)
-                        .foregroundStyle(CarbonTheme.onSurface)
-                }
-                Spacer()
-                Text(store.appearanceMode == .system ? "默认跟随 iOS 系统" : "手动锁定 · \(store.appearanceMode.title)")
-                    .font(CarbonTheme.Typography.bodySm)
-                    .foregroundStyle(CarbonTheme.onSurfaceVariant)
-            }
-
-            HStack(spacing: 6) {
-                ForEach(CarbonAppearanceMode.allCases) { mode in
-                    let active = store.appearanceMode == mode
-                    Button {
-                        store.setAppearanceMode(mode)
-                    } label: {
-                        HStack(spacing: 5) {
-                            Image(systemName: mode.sfSymbol)
-                                .font(.system(size: 12, weight: .semibold))
-                            Text(mode.title)
-                                .font(CarbonTheme.Typography.labelSm)
-                        }
-                        .foregroundStyle(active ? CarbonTheme.onPrimary : CarbonTheme.onSurfaceVariant)
-                        .frame(maxWidth: .infinity)
-                        .padding(.vertical, 9)
-                        .background {
-                            if active {
-                                Capsule()
-                                    .fill(CarbonTheme.primary)
-                                    .matchedGeometryEffect(id: "appearanceModePill", in: themePillNS)
-                            }
-                        }
-                    }
-                    .buttonStyle(.plain)
-                }
-            }
-            .padding(4)
-            .background(CarbonTheme.surfaceContainerLowest, in: Capsule())
-            .overlay {
-                Capsule().strokeBorder(CarbonTheme.outlineVariant, lineWidth: 1)
-            }
-        }
-        .carbonCard()
-    }
-
-    // MARK: - Connection Status Card
-
-    private var connectionStatusCard: some View {
-        VStack(alignment: .leading, spacing: CarbonTheme.Spacing.md) {
-            HStack {
-                HStack(spacing: CarbonTheme.Spacing.sm) {
-                    Circle()
-                        .fill(store.isConnectedToGarminCN ? CarbonTheme.secondary : CarbonTheme.tertiary)
-                        .frame(width: 10, height: 10)
-                    Text(store.isConnectedToGarminCN ? "已连接佳明中国区 (garmin.cn)" : "当前为离线演示模式")
-                        .font(CarbonTheme.Typography.titleMd)
-                        .foregroundStyle(CarbonTheme.onSurface)
-                }
-                Spacer()
-                if store.isConnectedToGarminCN {
-                    Button {
-                        runAuthorizationFlow(
-                            endpoint: "sso.garmin.cn",
-                            subtitle: "佳明中国官方安全授权",
-                            minimumAuthorizingMs: 720,
-                            dismissOnCompletion: false
-                        ) { onVerified in
-                            try await store.verifyActiveAuthorization(onVerified: onVerified)
-                        }
-                    } label: {
-                        HStack(spacing: 4) {
-                            Image(systemName: "checkmark.shield.fill")
-                                .font(.system(size: 11, weight: .bold))
-                            Text("CN 在线")
-                                .font(CarbonTheme.Typography.labelSm)
-                                .monospacedDigit()
-                        }
-                        .foregroundStyle(CarbonTheme.onSecondaryContainer)
-                        .padding(.horizontal, CarbonTheme.Spacing.sm)
-                        .padding(.vertical, CarbonTheme.Spacing.xs)
-                        .background(CarbonTheme.secondaryContainer, in: Capsule())
-                    }
-                    .buttonStyle(CarbonPressableStyle(pressedScale: 0.94))
-                    .disabled(store.isSyncing || authOverlayPhase.isVisible)
-                    .accessibilityLabel("佳明中国在线，点击重新校验安全授权")
-                } else {
-                    CarbonStatusBadge(
-                        text: "DEMO",
-                        background: CarbonTheme.surfaceContainerHigh,
-                        foreground: CarbonTheme.onSurfaceVariant
-                    )
-                }
-            }
-
-            if store.isConnectedToGarminCN {
-                HStack(spacing: 14) {
-                    CarbonAvatarView(
-                        imageData: store.snapshot.userAvatarData,
-                        fallbackInitial: store.snapshot.userInitial,
-                        size: 56,
-                        userLevel: store.snapshot.userLevel
-                    )
-                    VStack(alignment: .leading, spacing: 4) {
-                        HStack(spacing: 8) {
-                            Text(store.snapshot.userFullName)
-                                .font(CarbonTheme.Typography.headlineMd)
-                                .foregroundStyle(CarbonTheme.onSurface)
-
-                            if let lvl = store.snapshot.userLevel {
-                                Text("\(lvl.shortBadgeText) · \(GarminFormatter.groupedInteger(lvl.totalPoints)) 分")
-                                    .font(Font(UIFont.monospacedSystemFont(ofSize: 11, weight: .bold)))
-                                    .foregroundStyle(CarbonTheme.tertiary)
-                                    .padding(.horizontal, 7)
-                                    .padding(.vertical, 2.5)
-                                    .background(CarbonTheme.tertiary.opacity(0.14), in: Capsule())
-                                    .overlay {
-                                        Capsule().strokeBorder(CarbonTheme.tertiary.opacity(0.4), lineWidth: 0.8)
-                                    }
-                            }
-                        }
-                        Text("设备：\(store.snapshot.deviceShortLabel)")
-                            .font(CarbonTheme.Typography.bodySm)
-                            .foregroundStyle(CarbonTheme.onSurfaceVariant)
-                    }
-                    Spacer()
-                }
-                .padding(.vertical, 4)
-
-                if let lvl = store.snapshot.userLevel {
-                    VStack(alignment: .leading, spacing: 7) {
-                        HStack {
-                            HStack(spacing: 5) {
-                                Image(systemName: "medal.star.fill")
-                                    .font(.system(size: 12, weight: .semibold))
-                                    .foregroundStyle(CarbonTheme.tertiary)
-                                Text("佳明徽章等级进度")
-                                    .font(CarbonTheme.Typography.labelSm)
-                                    .foregroundStyle(CarbonTheme.onSurface)
-                            }
-                            Spacer()
-                            Text(
-                                lvl.isMaxLevel
-                                    ? "最高传奇段位 Lv.10"
-                                    : "距 Lv.\(min(10, lvl.level + 1)) 还差 \(GarminFormatter.groupedInteger(lvl.pointsToNextLevel)) 分"
-                            )
-                            .font(Font(UIFont.monospacedSystemFont(ofSize: 11, weight: .semibold)))
-                            .foregroundStyle(CarbonTheme.primary)
-                        }
-
-                        GeometryReader { proxy in
-                            ZStack(alignment: .leading) {
-                                Capsule()
-                                    .fill(CarbonTheme.surfaceContainerHighest)
-                                Capsule()
-                                    .fill(
-                                        LinearGradient(
-                                            colors: [CarbonTheme.primaryContainer, CarbonTheme.primary, CarbonTheme.tertiary],
-                                            startPoint: .leading,
-                                            endPoint: .trailing
-                                        )
-                                    )
-                                    .frame(width: max(10, proxy.size.width * lvl.tierProgress))
-                            }
-                        }
-                        .frame(height: 6)
-
-                        HStack {
-                            Text("Lv.\(lvl.level) (\(GarminFormatter.groupedInteger(lvl.currentTierMinPoints)) 分)")
-                            Spacer()
-                            Text("当前 \(GarminFormatter.groupedInteger(lvl.totalPoints)) / \(GarminFormatter.groupedInteger(lvl.nextTierPoints)) 分")
-                        }
-                        .font(Font(UIFont.monospacedSystemFont(ofSize: 10.5, weight: .medium)))
-                        .foregroundStyle(CarbonTheme.onSurfaceVariant)
-                    }
-                    .padding(CarbonTheme.Spacing.md)
-                    .background(CarbonTheme.surfaceContainerLowest, in: RoundedRectangle(cornerRadius: CarbonTheme.Radius.md))
-                    .overlay {
-                        RoundedRectangle(cornerRadius: CarbonTheme.Radius.md)
-                            .strokeBorder(CarbonTheme.outlineVariant, lineWidth: 1)
-                    }
-                }
-
-                Text("凭证已加密保存在本机 iOS 钥匙串 (Keychain)，访问令牌到期时将自动后台续期。")
-                    .font(CarbonTheme.Typography.bodySm)
-                    .foregroundStyle(CarbonTheme.onSurfaceVariant)
-
-                HStack(spacing: 8) {
-                    Image(systemName: "dot.radiowaves.left.and.right")
-                        .font(.system(size: 13, weight: .semibold))
-                        .foregroundStyle(store.bleHeartRate.isStreamingLive ? CarbonTheme.secondary : CarbonTheme.primary)
-                        .symbolEffect(.pulse, isActive: store.bleHeartRate.isStreamingLive)
-                    Text(store.bleHeartRate.statusSummaryText)
-                        .font(Font(UIFont.monospacedSystemFont(ofSize: 11.5, weight: .medium)))
-                        .foregroundStyle(store.bleHeartRate.isStreamingLive ? CarbonTheme.secondary : CarbonTheme.onSurfaceVariant)
-                        .lineLimit(2)
-                    Spacer(minLength: 0)
-                }
-                .padding(10)
-                .background(CarbonTheme.surfaceContainerLowest, in: RoundedRectangle(cornerRadius: CarbonTheme.Radius.md))
-                .overlay {
-                    RoundedRectangle(cornerRadius: CarbonTheme.Radius.md)
-                        .strokeBorder(
-                            store.bleHeartRate.isStreamingLive ? CarbonTheme.secondary.opacity(0.45) : CarbonTheme.outlineVariant,
-                            lineWidth: 1
-                        )
-                }
-            } else {
-                Text("通过佳明中国官方 SSO 页面登录后，App 会自动换取长期 OAuth 令牌并存储在手机钥匙串中，实时拉取你的身体电量、心率、压力、睡眠 HRV 与训练记录。")
-                    .font(CarbonTheme.Typography.bodySm)
-                    .foregroundStyle(CarbonTheme.onSurfaceVariant)
-            }
-
-            if let err = localError ?? store.lastSyncErrorMessage {
-                Text(err)
-                    .font(CarbonTheme.Typography.bodySm)
-                    .foregroundStyle(CarbonTheme.error)
-                    .padding(CarbonTheme.Spacing.sm)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .background(CarbonTheme.errorContainer, in: RoundedRectangle(cornerRadius: CarbonTheme.Radius.base))
-            }
-        }
-        .carbonCard(topAccent: CarbonTheme.primary, hasCarbonWeave: true)
-    }
-
-    // MARK: - Primary Login / Sync Buttons
-
-    private var primaryActionsCard: some View {
-        VStack(alignment: .leading, spacing: CarbonTheme.Spacing.md) {
-            Button {
-                localError = nil
-                isShowingWebLogin = true
-            } label: {
-                HStack(spacing: CarbonTheme.Spacing.sm) {
-                    Image(systemName: "person.badge.key.fill")
-                    Text(store.isConnectedToGarminCN ? "重新登录佳明中国账号 (garmin.cn)" : "登录佳明中国账号 (sso.garmin.cn)")
-                        .font(CarbonTheme.Typography.labelLg)
-                }
-                .foregroundStyle(CarbonTheme.onPrimary)
-                .frame(maxWidth: .infinity)
-                .padding(.vertical, 13)
-                .background(CarbonTheme.primary, in: Capsule())
-            }
-            .buttonStyle(CarbonPressableStyle())
-            .disabled(store.isSyncing || authOverlayPhase.isVisible)
-
-            if store.isConnectedToGarminCN {
-                HStack(spacing: CarbonTheme.Spacing.sm) {
-                    Button {
-                        Task { await store.syncNow() }
-                    } label: {
-                        HStack(spacing: CarbonTheme.Spacing.xs) {
-                            if store.isSyncing {
-                                ProgressView().controlSize(.small).tint(CarbonTheme.primary)
-                            } else {
-                                Image(systemName: "arrow.triangle.2.circlepath")
-                                    .foregroundStyle(CarbonTheme.primary)
-                            }
-                            Text(store.isSyncing ? "同步中..." : "立即刷新遥测")
-                                .font(CarbonTheme.Typography.labelLg)
-                                .foregroundStyle(CarbonTheme.onSurface)
-                        }
-                        .frame(maxWidth: .infinity)
-                        .padding(.vertical, 11)
-                        .background(CarbonTheme.surfaceContainerHigh, in: Capsule())
-                        .overlay { Capsule().strokeBorder(CarbonTheme.outlineVariant, lineWidth: 1) }
-                    }
-                    .buttonStyle(.plain)
-                    .disabled(store.isSyncing)
-
-                    Button {
-                        store.disconnectAndRestoreDemo()
-                    } label: {
-                        Text("退出并回退演示")
-                            .font(CarbonTheme.Typography.labelSm)
-                            .foregroundStyle(CarbonTheme.error)
-                            .padding(.horizontal, CarbonTheme.Spacing.md)
-                            .padding(.vertical, 12)
-                            .background(CarbonTheme.surfaceContainerHigh, in: Capsule())
-                            .overlay { Capsule().strokeBorder(CarbonTheme.outlineVariant, lineWidth: 1) }
-                    }
-                    .buttonStyle(.plain)
-                }
-            }
-        }
-        .carbonCard()
-    }
-
     // MARK: - Advanced Ticket / Personal API Key Import
 
     private var advancedImportSection: some View {
-        VStack(alignment: .leading, spacing: CarbonTheme.Spacing.md) {
+        let targetRegion = store.selectedLoginRegion
+        return VStack(alignment: .leading, spacing: CarbonTheme.Spacing.md) {
             Button {
                 withAnimation(CarbonTheme.Motion.stateChange) {
                     showAdvancedTokenInput.toggle()
                 }
             } label: {
                 HStack {
-                    Text("高级连接方式 (Personal API Key / ST 票据)")
+                    Text(tr("高级连接方式 (Personal API Key / ST 票据)", "Advanced Auth (API Key / ST Ticket)"))
                         .font(CarbonTheme.Typography.labelLg)
                         .foregroundStyle(CarbonTheme.onSurface)
                     Spacer()
@@ -588,14 +786,14 @@ struct GarminCNSyncSheet: View {
             .buttonStyle(.plain)
 
             if showAdvancedTokenInput {
-                Picker("凭证类型", selection: $credentialKind) {
+                Picker(tr("凭证类型", "Credential Type"), selection: $credentialKind) {
                     ForEach(ManualCredentialKind.allCases) { kind in
-                        Text(kind.rawValue).tag(kind)
+                        Text(kind.title).tag(kind)
                     }
                 }
                 .pickerStyle(.segmented)
 
-                TextField(placeholderText, text: $credentialInput, axis: .vertical)
+                TextField(placeholderText(for: targetRegion), text: $credentialInput, axis: .vertical)
                     .font(CarbonTheme.Typography.monoSm)
                     .lineLimit(2...4)
                     .textInputAutocapitalization(.never)
@@ -610,13 +808,18 @@ struct GarminCNSyncSheet: View {
                 Button {
                     submitManualCredential()
                 } label: {
-                    Text("验证并同步佳明中国数据")
-                        .font(CarbonTheme.Typography.labelLg)
-                        .foregroundStyle(CarbonTheme.onSurface)
-                        .frame(maxWidth: .infinity)
-                        .padding(.vertical, 11)
-                        .background(CarbonTheme.surfaceContainerHigh, in: Capsule())
-                        .overlay { Capsule().strokeBorder(CarbonTheme.primary, lineWidth: 1) }
+                    Text(
+                        tr(
+                            "验证并同步\(targetRegion.displayName)数据",
+                            "Verify & Sync \(targetRegion.displayName)"
+                        )
+                    )
+                    .font(CarbonTheme.Typography.labelLg)
+                    .foregroundStyle(CarbonTheme.onSurface)
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 11)
+                    .background(CarbonTheme.surfaceContainerHigh, in: Capsule())
+                    .overlay { Capsule().strokeBorder(CarbonTheme.primary, lineWidth: 1) }
                 }
                 .buttonStyle(CarbonPressableStyle())
                 .disabled(
@@ -629,34 +832,35 @@ struct GarminCNSyncSheet: View {
         .carbonCard()
     }
 
-    private var placeholderText: String {
+    private func placeholderText(for region: GarminRegion) -> String {
         switch credentialKind {
         case .serviceTicket:
-            "粘贴 ST-xxxxxx 服务票据或含 ticket=ST-... 的链接"
+            tr(
+                "粘贴 \(region.ssoHost) 的 ST-xxxxxx 服务票据或含 ticket=ST-... 的链接",
+                "Paste ST-xxxxxx ticket or callback URL from \(region.ssoHost)"
+            )
         case .personalAPIKey:
-            "粘贴佳明中国账号设置中的 Personal API Key"
+            tr(
+                "粘贴 \(region.displayName) 账号设置中的 Personal API Key",
+                "Paste Personal API Key from \(region.displayName)"
+            )
         case .bearerToken:
-            "粘贴 connectapi.garmin.cn 的 OAuth2 Bearer Token"
+            tr(
+                "粘贴 \(region.connectAPIHost) 的 OAuth2 Bearer Token",
+                "Paste OAuth2 Bearer Token for \(region.connectAPIHost)"
+            )
         }
     }
 
     private func submitManualCredential() {
         let input = credentialInput.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !input.isEmpty else { return }
+        let targetRegion = store.selectedLoginRegion
 
-        let endpoint: String
-        let subtitle: String
-        switch credentialKind {
-        case .serviceTicket:
-            endpoint = "sso.garmin.cn"
-            subtitle = "佳明中国官方安全授权"
-        case .personalAPIKey:
-            endpoint = "connectapi.garmin.cn"
-            subtitle = "佳明中国官方密钥安全授权"
-        case .bearerToken:
-            endpoint = "connectapi.garmin.cn"
-            subtitle = "佳明中国官方令牌安全校验"
-        }
+        let endpoint: String = credentialKind == .serviceTicket
+            ? targetRegion.ssoHost
+            : targetRegion.connectAPIHost
+        let subtitle = targetRegion.authSubtitle
 
         runAuthorizationFlow(
             endpoint: endpoint,
@@ -666,11 +870,11 @@ struct GarminCNSyncSheet: View {
         ) { onTokenExchanged in
             switch credentialKind {
             case .serviceTicket:
-                try await store.connectWithServiceTicket(input, onTokenExchanged: onTokenExchanged)
+                try await store.connectWithServiceTicket(input, region: targetRegion, onTokenExchanged: onTokenExchanged)
             case .personalAPIKey:
-                try await store.connectWithPersonalAPIKey(input, onTokenExchanged: onTokenExchanged)
+                try await store.connectWithPersonalAPIKey(input, region: targetRegion, onTokenExchanged: onTokenExchanged)
             case .bearerToken:
-                try await store.connectWithBearerToken(input, onTokenExchanged: onTokenExchanged)
+                try await store.connectWithBearerToken(input, region: targetRegion, onTokenExchanged: onTokenExchanged)
             }
         }
     }
@@ -712,9 +916,12 @@ struct GarminCNSyncSheet: View {
                 }
 
                 let summaryText: String = if !store.snapshot.isDemoData {
-                    "已同步 \(store.snapshot.deviceShortLabel) · 钥匙串加密就绪"
+                    tr(
+                        "已同步 \(store.snapshot.deviceShortLabel) · 钥匙串加密就绪",
+                        "Synced \(store.snapshot.deviceShortLabel) · Keychain Encrypted"
+                    )
                 } else {
-                    "全部佳明遥测数据已同步就绪"
+                    tr("全部佳明遥测数据已同步就绪", "All Garmin telemetry synced")
                 }
                 withAnimation(CarbonTheme.Motion.stateChange) {
                     authOverlayPhase = .completed(summary: summaryText)
@@ -743,19 +950,28 @@ struct GarminCNSyncSheet: View {
     }
 }
 
-// MARK: - In-App Official `sso.garmin.cn` WebKit Login Sheet
+// MARK: - In-App Official `sso.garmin.cn` & `sso.garmin.com` WebKit Login Sheet
 
 struct GarminCNWebLoginSheet: View {
     enum Channel: String, CaseIterable, Identifiable {
-        case mobile = "移动客户端通道"
-        case embed = "标准网页通道"
+        case mobile
+        case embed
 
         var id: String { rawValue }
 
-        func url(isDark: Bool) -> URL {
+        var title: String {
             switch self {
-            case .mobile: GarminCNAuthService.mobileSSOLoginURL(isDark: isDark)
-            case .embed: GarminCNAuthService.embedSSOLoginURL
+            case .mobile: tr("移动客户端通道", "Mobile SSO")
+            case .embed: tr("标准网页通道", "Web SSO")
+            }
+        }
+
+        func url(isDark: Bool, region: GarminRegion, language: CarbonLanguage) -> URL {
+            switch self {
+            case .mobile:
+                GarminCNAuthService.mobileSSOLoginURL(isDark: isDark, region: region, language: language)
+            case .embed:
+                GarminCNAuthService.embedSSOLoginURL(region: region, language: language)
             }
         }
 
@@ -764,56 +980,67 @@ struct GarminCNWebLoginSheet: View {
             case .mobile:
                 isDark ? UIColor(hex: 0x131316) : UIColor.white
             case .embed:
-                // Legacy GAuth.css always renders dark #333 labels on a light canvas
                 UIColor.white
             }
         }
     }
 
+    var region: GarminRegion = .china
+    var language: CarbonLanguage = CarbonLanguageController.current
     let onCapturedTicket: (String) -> Void
     @Environment(\.dismiss) private var dismiss
     @Environment(\.colorScheme) private var colorScheme
     @State private var selectedChannel: Channel = .mobile
-    @State private var statusHint: String = "请在下方佳明中国官方页面登录（支持短信/邮箱双重验证）"
+    @State private var capturedNotice: String? = nil
 
     var body: some View {
         let isDark = colorScheme == .dark
+        let targetURL = selectedChannel.url(isDark: isDark, region: region, language: language)
         NavigationStack {
             VStack(spacing: 0) {
                 DucatiTopAccentLine()
 
                 VStack(spacing: CarbonTheme.Spacing.xs) {
-                    Picker("SSO 通道", selection: $selectedChannel) {
+                    Picker("SSO", selection: $selectedChannel) {
                         ForEach(Channel.allCases) { ch in
-                            Text(ch.rawValue).tag(ch)
+                            Text(ch.title).tag(ch)
                         }
                     }
                     .pickerStyle(.segmented)
 
-                    Text(statusHint)
-                        .font(CarbonTheme.Typography.bodySm)
-                        .foregroundStyle(CarbonTheme.onSurfaceVariant)
-                        .frame(maxWidth: .infinity, alignment: .leading)
+                    Text(
+                        capturedNotice
+                            ?? tr(
+                                "请在下方\(region.displayName) (\(region.ssoHost)) 官方页面登录（支持双重验证）",
+                                "Sign in below via official \(region.displayName) (\(region.ssoHost)) SSO (2FA supported)"
+                            )
+                    )
+                    .font(CarbonTheme.Typography.bodySm)
+                    .foregroundStyle(CarbonTheme.onSurfaceVariant)
+                    .frame(maxWidth: .infinity, alignment: .leading)
                 }
                 .padding(.horizontal, CarbonTheme.Spacing.pageMargin)
                 .padding(.vertical, CarbonTheme.Spacing.sm)
                 .background(CarbonTheme.surfaceContainerLow)
 
                 GarminCNWebViewRepresentable(
-                    targetURL: selectedChannel.url(isDark: isDark),
+                    targetURL: targetURL,
                     canvasBackgroundColor: selectedChannel.canvasBackgroundColor(isDark: isDark),
                     onTicketDetected: { ticket in
-                        statusHint = "已捕获佳明中国授权票据，正在换取令牌..."
+                        capturedNotice = tr(
+                            "已捕获授权票据，正在换取令牌...",
+                            "Captured service ticket, exchanging OAuth token..."
+                        )
                         onCapturedTicket(ticket)
                     }
                 )
                 .background(Color(uiColor: selectedChannel.canvasBackgroundColor(isDark: isDark)))
             }
-            .navigationTitle("登录 sso.garmin.cn")
+            .navigationTitle(tr("登录 \(region.ssoHost)", "Sign in · \(region.ssoHost)"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {
-                    Button("取消") {
+                    Button(tr("取消", "Cancel")) {
                         dismiss()
                     }
                     .foregroundStyle(CarbonTheme.onSurfaceVariant)
@@ -836,7 +1063,6 @@ private struct GarminCNWebViewRepresentable: UIViewRepresentable {
         let contentController = WKUserContentController()
         contentController.add(context.coordinator, name: "garminTicket")
 
-        // Read-only observer that captures Garmin's issued `serviceTicketId` (`ST-...`) upon user login completion
         let observerJS = """
         (function() {
           function notifyIfTicket(raw) {
@@ -901,8 +1127,6 @@ private struct GarminCNWebViewRepresentable: UIViewRepresentable {
     }
 
     private func applyCanvasBackground(to webView: WKWebView) {
-        // Garmin's mobile SSO (`GCM_ANDROID_DARK` / `GCM_ANDROID_LIGHT`) uses `backgroundColor: transparent`
-        // expecting the host WebView to supply the matching dark or light surface behind its labels.
         webView.isOpaque = false
         webView.backgroundColor = canvasBackgroundColor
         webView.scrollView.backgroundColor = canvasBackgroundColor
@@ -941,7 +1165,7 @@ private struct GarminCNWebViewRepresentable: UIViewRepresentable {
                urlStr.contains("ticket=ST-")
             {
                 deliverIfValid(urlStr)
-                if urlStr.contains("mobile.integration.garmin.cn") {
+                if urlStr.contains("mobile.integration.garmin.") {
                     decisionHandler(.cancel)
                     return
                 }

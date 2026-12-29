@@ -23,8 +23,8 @@ struct DailyTelemetryView: View {
                 DucatiTopAccentLine(isSyncing: store.isSyncing)
 
                 CarbonDetailHeader(
-                    title: "全天心率与压力",
-                    subtitle: "\(snap.shortDateText) · 按住图表滑动可逐点取数",
+                    title: tr("全天心率与压力", "Daily HR & Stress"),
+                    subtitle: tr("\(snap.shortDateText) · 按住图表滑动可逐点取数", "\(tl(snap.shortDateText)) · Drag across charts to scrub"),
                     onBack: onBack
                 ) {
                     Text(snap.deviceModelCode)
@@ -103,32 +103,74 @@ struct DailyTelemetryView: View {
         }
     }
 
-    // MARK: - All-Day Continuous Heart Rate (`2m/pt`)
+    // MARK: - All-Day Continuous Heart Rate
 
     private var continuousHeartRateCard: some View {
-        VStack(alignment: .leading, spacing: CarbonTheme.Spacing.md) {
-            HStack {
+        let hrValues = snap.heartRate.series.isEmpty ? [55, 62, 75, 64] : snap.heartRate.series
+        return VStack(alignment: .leading, spacing: CarbonTheme.Spacing.md) {
+            HStack(spacing: 8) {
                 HStack(spacing: CarbonTheme.Spacing.sm) {
                     Image(systemName: "heart.fill")
                         .font(.system(size: 15))
                         .foregroundStyle(CarbonTheme.hr)
                         .symbolEffect(.bounce, value: snap.heartRate.currentBPM)
-                    Text("全天连续心率 (2分钟/点)")
+                    Text(tr("全天连续心率", "Continuous Heart Rate"))
                         .font(CarbonTheme.Typography.titleMd)
                         .foregroundStyle(CarbonTheme.onSurface)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.85)
                 }
-                Spacer()
+                .layoutPriority(1)
+                Spacer(minLength: 4)
                 Text("\(snap.heartRate.currentBPM) bpm")
                     .font(CarbonTheme.Typography.monoSm)
                     .monospacedDigit()
                     .contentTransition(.numericText())
+                    .lineLimit(1)
                     .foregroundStyle(CarbonTheme.hr)
+                TelemetryChartExpandButton(accessibilityTitle: tr("横屏查看全天连续心率", "Expand Continuous Heart Rate")) {
+                    store.presentLandscapeChart(
+                        TelemetryLandscapeChartSpec(
+                            id: "daily-hr",
+                            title: tr("全天连续心率", "Continuous Heart Rate"),
+                            subtitle: tl(snap.shortDateText),
+                            sfSymbol: "heart.fill",
+                            accentColor: CarbonTheme.hr,
+                            mode: .series(
+                                presets: [
+                                    .init(
+                                        id: "hr",
+                                        chipTitle: tr("心率", "HR"),
+                                        summaryBadge: "\(snap.heartRate.currentBPM) bpm",
+                                        series: [
+                                            .init(
+                                                values: hrValues,
+                                                color: CarbonTheme.hr,
+                                                lineWidth: 2.5,
+                                                unitSuffix: "bpm",
+                                                showAreaFill: true
+                                            ),
+                                        ],
+                                        xAxisLabels: snap.heartRate.xAxisLabels,
+                                        legends: [.init(tr("● 全天连续心率 (bpm)", "● Continuous HR (bpm)"), color: CarbonTheme.hr)]
+                                    ),
+                                ],
+                                initialPresetID: "hr"
+                            ),
+                            stats: [
+                                .init(label: tr("静息心率", "Resting HR"), value: "\(snap.heartRate.restingBPM) bpm", color: CarbonTheme.onSurface),
+                                .init(label: tr("峰值心率", "Peak HR"), value: "\(snap.heartRate.peakBPM) bpm", color: CarbonTheme.hr),
+                                .init(label: tr("采样点数", "Samples"), value: tr("\(snap.heartRate.sampleCount) 点", "\(snap.heartRate.sampleCount) pts"), color: CarbonTheme.secondary),
+                            ]
+                        )
+                    )
+                }
             }
 
             TelemetryCurveCanvas(
                 series: [
                     .init(
-                        values: snap.heartRate.series.isEmpty ? [55, 62, 75, 64] : snap.heartRate.series,
+                        values: hrValues,
                         color: CarbonTheme.hr,
                         lineWidth: 2.5,
                         unitSuffix: "bpm",
@@ -142,50 +184,103 @@ struct DailyTelemetryView: View {
             .frame(height: 144)
 
             HStack(spacing: CarbonTheme.Spacing.sm) {
-                statTriplet(label: "静息心率", value: "\(snap.heartRate.restingBPM) bpm", color: CarbonTheme.onSurface)
-                statTriplet(label: "峰值心率", value: "\(snap.heartRate.peakBPM) bpm", color: CarbonTheme.hr)
-                statTriplet(label: "采样点数", value: "\(snap.heartRate.sampleCount) 点", color: CarbonTheme.onSurface)
+                statTriplet(label: tr("静息心率", "Resting HR"), value: "\(snap.heartRate.restingBPM) bpm", color: CarbonTheme.onSurface)
+                statTriplet(label: tr("峰值心率", "Peak HR"), value: "\(snap.heartRate.peakBPM) bpm", color: CarbonTheme.hr)
+                statTriplet(label: tr("采样点数", "Samples"), value: tr("\(snap.heartRate.sampleCount) 点", "\(snap.heartRate.sampleCount) pts"), color: CarbonTheme.onSurface)
             }
         }
         .carbonCard(topAccent: CarbonTheme.primary)
     }
 
-    // MARK: - Stress & Body Battery (`3m/pt`)
+    // MARK: - Stress & Body Battery
 
     private var stressAndBodyBatteryCard: some View {
-        VStack(alignment: .leading, spacing: CarbonTheme.Spacing.md) {
-            HStack {
+        let bbSeries = snap.stress.bodyBatterySeries.isEmpty ? [60, 76, 54] : snap.stress.bodyBatterySeries
+        let stressSeries = snap.stress.stressSeries.isEmpty ? [20, 32, 24] : snap.stress.stressSeries
+        return VStack(alignment: .leading, spacing: CarbonTheme.Spacing.md) {
+            HStack(spacing: 8) {
                 HStack(spacing: CarbonTheme.Spacing.sm) {
                     Image(systemName: "brain.head.profile")
                         .font(.system(size: 15))
                         .foregroundStyle(CarbonTheme.tertiary)
-                    Text("压力与身体电量 (3分钟/点)")
+                    Text(tr("压力与身体电量", "Stress & Body Battery"))
                         .font(CarbonTheme.Typography.titleMd)
                         .foregroundStyle(CarbonTheme.onSurface)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.85)
                 }
-                Spacer()
-                Text("均压 \(snap.stress.averageScore)")
+                .layoutPriority(1)
+                Spacer(minLength: 4)
+                Text(tr("均压 \(snap.stress.averageScore)", "Avg \(snap.stress.averageScore)"))
                     .font(CarbonTheme.Typography.monoSm)
                     .monospacedDigit()
                     .contentTransition(.numericText())
+                    .lineLimit(1)
                     .foregroundStyle(CarbonTheme.tertiary)
+                TelemetryChartExpandButton(accessibilityTitle: tr("横屏查看压力与身体电量曲线", "Expand Stress & Body Battery")) {
+                    store.presentLandscapeChart(
+                        TelemetryLandscapeChartSpec(
+                            id: "daily-stress-bb",
+                            title: tr("压力与身体电量", "Stress & Body Battery"),
+                            subtitle: tl(snap.shortDateText),
+                            sfSymbol: "brain.head.profile",
+                            accentColor: CarbonTheme.secondary,
+                            mode: .series(
+                                presets: [
+                                    .init(
+                                        id: "dual",
+                                        chipTitle: tr("电量 × 压力", "BB × Stress"),
+                                        summaryBadge: tr("均压 \(snap.stress.averageScore) · 电量 \(snap.bodyBattery.currentScore)", "Stress \(snap.stress.averageScore) · BB \(snap.bodyBattery.currentScore)"),
+                                        series: [
+                                            .init(
+                                                values: bbSeries,
+                                                color: CarbonTheme.secondary,
+                                                lineWidth: 2.5,
+                                                unitSuffix: tr("电量", "BB"),
+                                                showAreaFill: true
+                                            ),
+                                            .init(
+                                                values: stressSeries,
+                                                color: CarbonTheme.tertiary,
+                                                lineWidth: 2.0,
+                                                isDashed: true,
+                                                unitSuffix: tr("压力", "Stress")
+                                            ),
+                                        ],
+                                        xAxisLabels: snap.stress.xAxisLabels,
+                                        legends: [
+                                            .init(tr("● 身体电量", "● Body Battery"), color: CarbonTheme.secondary),
+                                            .init(tr("- - 连续压力", "- - Stress"), color: CarbonTheme.tertiary),
+                                        ]
+                                    ),
+                                ],
+                                initialPresetID: "dual"
+                            ),
+                            stats: [
+                                .init(label: tr("当前电量", "Body Battery"), value: "\(snap.bodyBattery.currentScore)", color: CarbonTheme.secondary),
+                                .init(label: tr("平均压力", "Avg Stress"), value: "\(snap.stress.averageScore)", color: CarbonTheme.tertiary),
+                                .init(label: tr("休息时长", "Rest Time"), value: snap.stress.restDurationText, color: CarbonTheme.onSurface),
+                            ]
+                        )
+                    )
+                }
             }
 
             TelemetryCurveCanvas(
                 series: [
                     .init(
-                        values: snap.stress.bodyBatterySeries.isEmpty ? [60, 76, 54] : snap.stress.bodyBatterySeries,
+                        values: bbSeries,
                         color: CarbonTheme.secondary,
                         lineWidth: 2.5,
-                        unitSuffix: "电量",
+                        unitSuffix: tr("电量", "BB"),
                         showAreaFill: true
                     ),
                     .init(
-                        values: snap.stress.stressSeries.isEmpty ? [20, 32, 24] : snap.stress.stressSeries,
+                        values: stressSeries,
                         color: CarbonTheme.tertiary,
                         lineWidth: 2.0,
                         isDashed: true,
-                        unitSuffix: "压力"
+                        unitSuffix: tr("压力", "Stress")
                     ),
                 ],
                 showHorizontalGrid: true,
@@ -220,18 +315,20 @@ struct DailyTelemetryView: View {
 
         return VStack(alignment: .leading, spacing: CarbonTheme.Spacing.md) {
             HStack {
-                Text("分段步数与强度 (15分钟/段)")
+                Text(tr("分段步数与强度", "Segmented Steps & Intensity"))
                     .font(CarbonTheme.Typography.titleMd)
                     .foregroundStyle(CarbonTheme.onSurface)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.85)
                 Spacer()
                 if let selectedBucket {
-                    Text("选中段 \(GarminFormatter.groupedInteger(selectedBucket.steps)) 步")
+                    Text(tr("选中段 \(GarminFormatter.groupedInteger(selectedBucket.steps)) 步", "Segment \(GarminFormatter.groupedInteger(selectedBucket.steps)) steps"))
                         .font(CarbonTheme.Typography.monoSm)
                         .monospacedDigit()
                         .foregroundStyle(CarbonTheme.primary)
                         .transition(.opacity)
                 } else {
-                    Text("\(snap.steps.formattedSteps) 步")
+                    Text(tr("\(snap.steps.formattedSteps) 步", "\(snap.steps.formattedSteps) steps"))
                         .font(CarbonTheme.Typography.monoSm)
                         .monospacedDigit()
                         .contentTransition(.numericText())
@@ -253,7 +350,7 @@ struct DailyTelemetryView: View {
                     let maxH = max(12, proxy.size.height - padTop - padBottom)
 
                     if bars.isEmpty {
-                        Text("今日暂无分段步数曲线")
+                        Text(tr("今日暂无分段步数曲线", "No segmented steps recorded today"))
                             .font(CarbonTheme.Typography.bodySm)
                             .foregroundStyle(CarbonTheme.onSurfaceVariant)
                             .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -347,9 +444,9 @@ struct DailyTelemetryView: View {
             }
 
             HStack(spacing: CarbonTheme.Spacing.sm) {
-                statTriplet(label: "强度分钟", value: "\(snap.steps.intensityMinutes) 分钟", color: CarbonTheme.primary)
-                statTriplet(label: "气压爬楼", value: "\(snap.steps.floorsClimbed) 层", color: CarbonTheme.onSurface)
-                statTriplet(label: "活跃时段", value: "\(snap.steps.activeSegments) 段", color: CarbonTheme.secondary)
+                statTriplet(label: tr("强度分钟", "Intensity Min"), value: tr("\(snap.steps.intensityMinutes) 分钟", "\(snap.steps.intensityMinutes) min"), color: CarbonTheme.primary)
+                statTriplet(label: tr("气压爬楼", "Floors Climbed"), value: tr("\(snap.steps.floorsClimbed) 层", "\(snap.steps.floorsClimbed) flrs"), color: CarbonTheme.onSurface)
+                statTriplet(label: tr("活跃时段", "Active Segments"), value: tr("\(snap.steps.activeSegments) 段", "\(snap.steps.activeSegments) segs"), color: CarbonTheme.secondary)
             }
         }
         .carbonCard()

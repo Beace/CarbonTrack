@@ -25,8 +25,8 @@ struct StrengthDetailView: View {
                 DucatiTopAccentLine(isSyncing: store.isLoadingActivityDetail)
 
                 CarbonDetailHeader(
-                    title: detail?.title ?? "力量训练",
-                    subtitle: detail?.subtitle ?? "正在读取动作识别明细...",
+                    title: detail.map { tl($0.title) } ?? tr("力量训练", "Strength Training"),
+                    subtitle: detail.map { tl($0.subtitle) } ?? tr("正在读取动作识别明细...", "Loading exercise sets..."),
                     onBack: onBack
                 ) {
                     if detail != nil {
@@ -41,7 +41,7 @@ struct StrengthDetailView: View {
                                 .background(CarbonTheme.surfaceContainerHigh, in: Circle())
                         }
                         .buttonStyle(CarbonPressableStyle())
-                        .accessibilityLabel("分享运动海报")
+                        .accessibilityLabel(tr("分享运动海报", "Share Workout Poster"))
                     }
                 }
 
@@ -105,7 +105,7 @@ struct StrengthDetailView: View {
                         VStack(spacing: CarbonTheme.Spacing.md) {
                             ProgressView()
                                 .tint(CarbonTheme.primary)
-                            Text("正在从佳明中国读取每组动作识别明细...")
+                            Text(tr("正在从\(store.activeGarminRegion.displayName)读取每组动作识别明细...", "Loading auto-detected sets from \(store.activeGarminRegion.displayName)..."))
                                 .font(CarbonTheme.Typography.bodyMd)
                                 .foregroundStyle(CarbonTheme.onSurfaceVariant)
                         }
@@ -143,24 +143,10 @@ struct StrengthDetailView: View {
         .sheet(isPresented: $isShowingPosterSheet) {
             if let detail {
                 ActivityPosterShareSheet(
-                    poster: ActivityPosterData(
-                        userName: store.snapshot.userFullName,
-                        deviceCode: store.snapshot.deviceModelCode,
-                        title: detail.title,
-                        subtitle: detail.subtitle,
-                        benefitBadge: detail.primaryBenefitText,
-                        primaryLabel: "有效组数",
-                        primaryValue: detail.activeSetsText,
-                        durationValue: detail.durationBadgeText,
-                        thirdLabel: "累计次数",
-                        thirdValue: detail.totalRepsText,
-                        fourthLabel: "训练容量",
-                        fourthValue: detail.totalVolumeText,
-                        weatherText: detail.teAndCaloriesText,
-                        gearText: "全身肌群热力图已校准",
-                        routePoints: [],
-                        hrSeries: [110, 128, 136, 118, 142, 122, 138, 124],
-                        zones: detail.hrZones
+                    poster: ActivityPosterBuilder.fromStrength(
+                        detail: detail,
+                        snapshot: store.snapshot,
+                        region: store.activeGarminRegion
                     )
                 )
             }
@@ -172,10 +158,10 @@ struct StrengthDetailView: View {
     private func coreStrengthSummary(_ detail: StrengthActivityDetail) -> some View {
         HStack(spacing: CarbonTheme.Spacing.sm) {
             VStack(alignment: .leading, spacing: CarbonTheme.Spacing.xs) {
-                Text("有效组数")
+                Text(tr("有效组数", "Active Sets"))
                     .font(CarbonTheme.Typography.bodySm)
                     .foregroundStyle(CarbonTheme.onSurfaceVariant)
-                Text(detail.activeSetsText)
+                Text(tl(detail.activeSetsText))
                     .font(CarbonTheme.Typography.monoTitleMd)
                     .monospacedDigit()
                     .contentTransition(.numericText())
@@ -184,10 +170,10 @@ struct StrengthDetailView: View {
             .carbonCard(topAccent: CarbonTheme.primary, padding: CarbonTheme.Spacing.md)
 
             VStack(alignment: .leading, spacing: CarbonTheme.Spacing.xs) {
-                Text("累计次数")
+                Text(tr("累计次数", "Total Reps"))
                     .font(CarbonTheme.Typography.bodySm)
                     .foregroundStyle(CarbonTheme.onSurfaceVariant)
-                Text(detail.totalRepsText)
+                Text(tl(detail.totalRepsText))
                     .font(CarbonTheme.Typography.monoTitleMd)
                     .monospacedDigit()
                     .contentTransition(.numericText())
@@ -196,7 +182,7 @@ struct StrengthDetailView: View {
             .carbonCard(padding: CarbonTheme.Spacing.md)
 
             VStack(alignment: .leading, spacing: CarbonTheme.Spacing.xs) {
-                Text("平均心率")
+                Text(tr("平均心率", "Avg HR"))
                     .font(CarbonTheme.Typography.bodySm)
                     .foregroundStyle(CarbonTheme.onSurfaceVariant)
                 Text(detail.avgHRText)
@@ -214,20 +200,27 @@ struct StrengthDetailView: View {
     // MARK: - Training Effect & Weight Status Note
 
     private func teAndWeightStatusCard(_ detail: StrengthActivityDetail) -> some View {
-        HStack(spacing: CarbonTheme.Spacing.md) {
+        let cleanedHeadline: String = {
+            if detail.teAndCaloriesText.hasPrefix("有氧 TE 0.0 · ") {
+                let kcal = detail.teAndCaloriesText.replacingOccurrences(of: "有氧 TE 0.0 · ", with: "")
+                return tr("抗阻消耗 \(kcal) · 容量 \(ActivityPosterBuilder.formatVolumeText(detail.totalVolumeText))", "Active Burn \(kcal) · Vol \(tl(ActivityPosterBuilder.formatVolumeText(detail.totalVolumeText)))")
+            }
+            return tl(detail.teAndCaloriesText)
+        }()
+        return HStack(spacing: CarbonTheme.Spacing.md) {
             VStack(alignment: .leading, spacing: CarbonTheme.Spacing.xs) {
-                Text(detail.teAndCaloriesText)
+                Text(cleanedHeadline)
                     .font(CarbonTheme.Typography.titleMd)
                     .monospacedDigit()
                     .foregroundStyle(CarbonTheme.onSurface)
-                Text(detail.weightStatusNote)
+                Text(tl(detail.weightStatusNote))
                     .font(CarbonTheme.Typography.bodySm)
                     .foregroundStyle(CarbonTheme.onSurfaceVariant)
             }
 
             Spacer()
 
-            Text(detail.workDurationText)
+            Text(tl(detail.workDurationText))
                 .font(CarbonTheme.Typography.monoSm)
                 .monospacedDigit()
                 .foregroundStyle(CarbonTheme.secondary)
@@ -240,7 +233,7 @@ struct StrengthDetailView: View {
     private func exerciseSetsCard(_ detail: StrengthActivityDetail) -> some View {
         VStack(alignment: .leading, spacing: CarbonTheme.Spacing.md) {
             HStack {
-                Text("每组动作识别明细")
+                Text(tr("每组动作识别明细", "Auto-Detected Exercise Sets"))
                     .font(CarbonTheme.Typography.titleMd)
                     .foregroundStyle(CarbonTheme.onSurface)
                 Spacer()
@@ -250,7 +243,7 @@ struct StrengthDetailView: View {
             }
 
             if detail.sets.isEmpty {
-                Text("当前活动未包含手腕动作识别组明细")
+                Text(tr("当前活动未包含手腕动作识别组明细", "No auto-detected wrist sets recorded"))
                     .font(CarbonTheme.Typography.bodySm)
                     .foregroundStyle(CarbonTheme.onSurfaceVariant)
             } else {
@@ -266,7 +259,7 @@ struct StrengthDetailView: View {
                                         Text(setItem.setNumberText)
                                             .font(CarbonTheme.Typography.monoSm)
                                             .foregroundStyle(setItem.isHighlighted ? CarbonTheme.primary : CarbonTheme.onSurfaceVariant)
-                                        Text(setItem.exerciseName)
+                                        Text(tl(setItem.exerciseName))
                                             .font(CarbonTheme.Typography.bodyMd.weight(.semibold))
                                             .foregroundStyle(CarbonTheme.onSurface)
                                         if let conf = setItem.confidenceText {
@@ -276,7 +269,7 @@ struct StrengthDetailView: View {
                                                 .foregroundStyle(CarbonTheme.secondary)
                                         }
                                     }
-                                    Text(setItem.detailLineText)
+                                    Text(tl(setItem.detailLineText))
                                         .font(CarbonTheme.Typography.bodySm)
                                         .monospacedDigit()
                                         .foregroundStyle(CarbonTheme.onSurfaceVariant)
@@ -285,11 +278,11 @@ struct StrengthDetailView: View {
                                 Spacer()
 
                                 VStack(alignment: .trailing, spacing: 2) {
-                                    Text(setItem.repsText)
+                                    Text(tl(setItem.repsText))
                                         .font(CarbonTheme.Typography.monoTitleMd)
                                         .monospacedDigit()
                                         .foregroundStyle(CarbonTheme.onSurface)
-                                    Text("改重量")
+                                    Text(tr("改重量", "Edit"))
                                         .font(.system(size: 10, weight: .semibold))
                                         .foregroundStyle(CarbonTheme.primary)
                                 }
@@ -321,7 +314,7 @@ struct StrengthDetailView: View {
 
     private func hrZonesCard(_ detail: StrengthActivityDetail) -> some View {
         VStack(alignment: .leading, spacing: CarbonTheme.Spacing.md) {
-            Text("心率区间分布 (Z1–Z4)")
+            Text(tr("心率区间分布 (Z1–Z4)", "Heart Rate Zones (Z1–Z4)"))
                 .font(CarbonTheme.Typography.titleMd)
                 .foregroundStyle(CarbonTheme.onSurface)
 

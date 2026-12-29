@@ -1,0 +1,46 @@
+{
+  "sourceLanguage" : "zh-Hans",
+  "strings" : {
+    "今日" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "My Day" } }
+      }
+    },
+    "运动" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Activities" } }
+      }
+    },
+    "趋势" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Trends" } }
+      }
+    },
+    "训练" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Training" } }
+      }
+    },
+    "显示语言" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Language" } }
+      }
+    },
+    "跟随系统" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "System" } }
+      }
+    },
+    "佳明中国" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Garmin CN" } }
+      }
+    },
+    "佳明海外" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Garmin Global" } }
+      }
+    }
+  },
+  "version" : "1.0"
+}

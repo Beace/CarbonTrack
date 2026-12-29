@@ -113,9 +113,9 @@ nonisolated struct ICloudSyncStatus: Equatable, Sendable {
 
     var badgeText: String {
         switch mode {
-        case .icloudContainer: "iCloud 云同步"
+        case .icloudContainer: tr("iCloud 云同步", "iCloud Sync")
         case .icloudDriveFolder: "iCloud Drive"
-        case .localOnly: "仅本地缓存"
+        case .localOnly: tr("仅本地缓存", "Local Only")
         }
     }
 }

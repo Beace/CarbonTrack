@@ -22,7 +22,7 @@ extension GarminCNAPIClient {
         var request = URLRequest(url: url)
         request.httpMethod = method
         request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
-        request.setValue("connectapi.garmin.cn", forHTTPHeaderField: "DI-Backend")
+        request.setValue(diBackendHost(forGateway: gateway), forHTTPHeaderField: "DI-Backend")
         request.setValue("application/json", forHTTPHeaderField: "Accept")
         request.setValue("GCM-iOS-5.7.2", forHTTPHeaderField: "User-Agent")
         request.setValue("NT", forHTTPHeaderField: "NK")
@@ -53,7 +53,7 @@ extension GarminCNAPIClient {
         session initialSession: GarminCNSession
     ) async throws {
         let session = try await GarminCNAuthService.ensureValidSession(initialSession)
-        let gateway = session.usePersonalAPIGateway ? "https://personal.connectapi.garmin.cn" : "https://connectapi.garmin.cn"
+        let gateway = session.apiGateway
         let dateStr = formatISODate(date)
         let localTS = formatLocalISOTimestamp(date)
 
@@ -80,7 +80,7 @@ extension GarminCNAPIClient {
         session initialSession: GarminCNSession
     ) async throws {
         let session = try await GarminCNAuthService.ensureValidSession(initialSession)
-        let gateway = session.usePersonalAPIGateway ? "https://personal.connectapi.garmin.cn" : "https://connectapi.garmin.cn"
+        let gateway = session.apiGateway
         let localTS = formatLocalISOTimestamp(date)
         let gmtTS = formatGMTISOTimestamp(date)
 
@@ -111,7 +111,7 @@ extension GarminCNAPIClient {
         session initialSession: GarminCNSession
     ) async throws -> GarminGearItem {
         let session = try await GarminCNAuthService.ensureValidSession(initialSession)
-        let gateway = session.usePersonalAPIGateway ? "https://personal.connectapi.garmin.cn" : "https://connectapi.garmin.cn"
+        let gateway = session.apiGateway
 
         let cleanBrand = brandName.trimmingCharacters(in: .whitespacesAndNewlines)
         let cleanModel = modelName.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -171,7 +171,7 @@ extension GarminCNAPIClient {
         session initialSession: GarminCNSession
     ) async throws {
         let session = try await GarminCNAuthService.ensureValidSession(initialSession)
-        let gateway = session.usePersonalAPIGateway ? "https://personal.connectapi.garmin.cn" : "https://connectapi.garmin.cn"
+        let gateway = session.apiGateway
 
         if let prev = previousGearUUID, !prev.isEmpty, prev != gearUUID {
             _ = try? await sendJSONMutation(
@@ -197,7 +197,7 @@ extension GarminCNAPIClient {
         session initialSession: GarminCNSession
     ) async throws {
         let session = try await GarminCNAuthService.ensureValidSession(initialSession)
-        let gateway = session.usePersonalAPIGateway ? "https://personal.connectapi.garmin.cn" : "https://connectapi.garmin.cn"
+        let gateway = session.apiGateway
 
         let numericID: Any = Int(activityID) ?? activityID
         let payload: [String: Any] = [
@@ -222,7 +222,7 @@ extension GarminCNAPIClient {
         session initialSession: GarminCNSession
     ) async throws -> Data? {
         let session = try await GarminCNAuthService.ensureValidSession(initialSession)
-        let gateway = session.usePersonalAPIGateway ? "https://personal.connectapi.garmin.cn" : "https://connectapi.garmin.cn"
+        let gateway = session.apiGateway
 
         var rootDict: [String: Any] = [:]
         if let rawSetsData,
@@ -255,7 +255,7 @@ extension GarminCNAPIClient {
         session initialSession: GarminCNSession
     ) async throws {
         let session = try await GarminCNAuthService.ensureValidSession(initialSession)
-        let gateway = session.usePersonalAPIGateway ? "https://personal.connectapi.garmin.cn" : "https://connectapi.garmin.cn"
+        let gateway = session.apiGateway
         let clampedGoal = max(1000, min(50000, newGoal))
 
         // 1. Primary Garmin Connect user-settings endpoint (`PUT /userprofile-service/userprofile/user-settings`)
@@ -307,7 +307,7 @@ extension GarminCNAPIClient {
         session initialSession: GarminCNSession
     ) async throws {
         let session = try await GarminCNAuthService.ensureValidSession(initialSession)
-        let gateway = session.usePersonalAPIGateway ? "https://personal.connectapi.garmin.cn" : "https://connectapi.garmin.cn"
+        let gateway = session.apiGateway
 
         // Garmin stores `goalWeight` in grams (e.g. 75.0 kg -> 75000.0)
         let gramsValue: Any = if let kg = goalWeightKg, kg > 20 {
@@ -367,7 +367,7 @@ extension GarminCNAPIClient {
         if let initialSession,
            let session = try? await GarminCNAuthService.ensureValidSession(initialSession)
         {
-            let gateway = session.usePersonalAPIGateway ? "https://personal.connectapi.garmin.cn" : "https://connectapi.garmin.cn"
+            let gateway = session.apiGateway
             let candidateExports: [(ext: String, path: String)] = hasGPS
                 ? [
                     ("gpx", "/download-service/export/gpx/activity/\(activityID)"),
@@ -382,7 +382,7 @@ extension GarminCNAPIClient {
                 guard let url = URL(string: gateway + candidate.path) else { continue }
                 var req = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalAndRemoteCacheData, timeoutInterval: 20)
                 req.setValue("Bearer \(session.accessToken)", forHTTPHeaderField: "Authorization")
-                req.setValue("connectapi.garmin.cn", forHTTPHeaderField: "DI-Backend")
+                req.setValue(diBackendHost(forGateway: gateway), forHTTPHeaderField: "DI-Backend")
                 req.setValue("GCM-iOS-5.7.2", forHTTPHeaderField: "User-Agent")
                 if let (data, resp) = try? await URLSession.shared.data(for: req),
                    let http = resp as? HTTPURLResponse,
@@ -473,12 +473,12 @@ extension GarminCNAPIClient {
         if let initialSession,
            let session = try? await GarminCNAuthService.ensureValidSession(initialSession)
         {
-            let gateway = session.usePersonalAPIGateway ? "https://personal.connectapi.garmin.cn" : "https://connectapi.garmin.cn"
+            let gateway = session.apiGateway
             let zeroIndexedMonth = max(0, min(11, month - 1))
             if let url = URL(string: gateway + "/calendar-service/year/\(year)/month/\(zeroIndexedMonth)") {
                 var req = URLRequest(url: url)
                 req.setValue("Bearer \(session.accessToken)", forHTTPHeaderField: "Authorization")
-                req.setValue("connectapi.garmin.cn", forHTTPHeaderField: "DI-Backend")
+                req.setValue(diBackendHost(forGateway: gateway), forHTTPHeaderField: "DI-Backend")
                 req.setValue("application/json", forHTTPHeaderField: "Accept")
                 req.setValue("GCM-iOS-5.7.2", forHTTPHeaderField: "User-Agent")
                 req.timeoutInterval = 18
@@ -733,7 +733,7 @@ extension GarminCNAPIClient {
         session initialSession: GarminCNSession
     ) async throws -> StructuredWorkoutItem {
         let session = try await GarminCNAuthService.ensureValidSession(initialSession)
-        let gateway = session.usePersonalAPIGateway ? "https://personal.connectapi.garmin.cn" : "https://connectapi.garmin.cn"
+        let gateway = session.apiGateway
 
         let warmupSec = max(60, draft.warmupMinutes * 60)
         let cooldownSec = max(60, draft.cooldownMinutes * 60)
@@ -839,7 +839,7 @@ extension GarminCNAPIClient {
         session initialSession: GarminCNSession
     ) async throws {
         let session = try await GarminCNAuthService.ensureValidSession(initialSession)
-        let gateway = session.usePersonalAPIGateway ? "https://personal.connectapi.garmin.cn" : "https://connectapi.garmin.cn"
+        let gateway = session.apiGateway
         let payload: [String: Any] = ["date": dateISO]
         _ = try await sendJSONMutation(
             method: "POST",

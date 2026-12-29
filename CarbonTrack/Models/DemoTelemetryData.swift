@@ -501,7 +501,7 @@ enum DemoTelemetryData {
                     let min = Int(((frac * 24.0 - Double(hour)) * 60.0).rounded()) % 60
                     label = String(format: "%02d:%02d", Swift.min(23, hour), min)
                 } else {
-                    label = "今日"
+                    label = tr("今日", "Today")
                 }
                 return MetricTrendPoint(
                     id: "\(todayISO)T\(String(format: "%03d", idx))",
@@ -519,69 +519,69 @@ enum DemoTelemetryData {
                 ? [Double(snapshot.heartRate.restingBPM), Double(snapshot.heartRate.currentBPM)]
                 : snapshot.heartRate.series
             pts = makeIntradayPoints(series: base, labels: snapshot.heartRate.xAxisLabels) { lbl, v in
-                "\(lbl) · 心率 \(Int(v.rounded())) bpm"
+                tr("\(lbl) · 心率 \(Int(v.rounded())) bpm", "\(lbl) · HR \(Int(v.rounded())) bpm")
             }
         case .stress:
             let base = snapshot.stress.stressSeries.isEmpty
                 ? [Double(snapshot.stress.averageScore)]
                 : snapshot.stress.stressSeries
             pts = makeIntradayPoints(series: base, labels: snapshot.stress.xAxisLabels) { lbl, v in
-                "\(lbl) · 压力 \(Int(v.rounded()))"
+                tr("\(lbl) · 压力 \(Int(v.rounded()))", "\(lbl) · Stress \(Int(v.rounded()))")
             }
         case .bodyBattery:
             let base = snapshot.stress.bodyBatterySeries.isEmpty
                 ? [Double(snapshot.bodyBattery.highestScore), Double(snapshot.bodyBattery.currentScore)]
                 : snapshot.stress.bodyBatterySeries
             pts = makeIntradayPoints(series: base, labels: snapshot.stress.xAxisLabels) { lbl, v in
-                "\(lbl) · 身体电量 \(Int(v.rounded()))"
+                tr("\(lbl) · 身体电量 \(Int(v.rounded()))", "\(lbl) · Body Battery \(Int(v.rounded()))")
             }
         case .spo2:
             let base = snapshot.spo2Respiration.spo2Series.isEmpty
                 ? [Double(snapshot.spo2Respiration.averageSpO2)]
                 : snapshot.spo2Respiration.spo2Series
             pts = makeIntradayPoints(series: base, labels: snapshot.spo2Respiration.xAxisLabels) { lbl, v in
-                "\(lbl) · 血氧 \(Int(v.rounded()))%"
+                tr("\(lbl) · 血氧 \(Int(v.rounded()))%", "\(lbl) · SpO2 \(Int(v.rounded()))%")
             }
         case .weight:
             let w = snapshot.bodyComposition.weightKg ?? 68.5
             let prev = ((w - snapshot.bodyComposition.deltaKg) * 10).rounded() / 10.0
             pts = [
-                MetricTrendPoint(id: "\(todayISO)-prev", dateLabel: "上次", primaryValue: prev, goalValue: snapshot.bodyComposition.goalWeightKg, summaryText: String(format: "上次 · %.1f kg", prev)),
-                MetricTrendPoint(id: todayISO, dateLabel: "今日", primaryValue: w, goalValue: snapshot.bodyComposition.goalWeightKg, summaryText: String(format: "今日 · %.1f kg", w)),
+                MetricTrendPoint(id: "\(todayISO)-prev", dateLabel: tr("上次", "Prev"), primaryValue: prev, goalValue: snapshot.bodyComposition.goalWeightKg, summaryText: tr(String(format: "上次 · %.1f kg", prev), String(format: "Prev · %.1f kg", prev))),
+                MetricTrendPoint(id: todayISO, dateLabel: tr("今日", "Today"), primaryValue: w, goalValue: snapshot.bodyComposition.goalWeightKg, summaryText: tr(String(format: "今日 · %.1f kg", w), String(format: "Today · %.1f kg", w))),
             ]
         case .fitnessAge:
             let age = snapshot.fitnessAgeDetail.fitnessAge
             let goal = snapshot.fitnessAgeDetail.achievableAge
             pts = [
-                MetricTrendPoint(id: "\(todayISO)-actual", dateLabel: "实际", primaryValue: Double(max(18, snapshot.fitnessAgeDetail.chronologicalAge)), secondaryValue: goal > 10 ? goal : nil, summaryText: "实际年龄 · \(snapshot.fitnessAgeDetail.chronologicalAge) 岁"),
-                MetricTrendPoint(id: todayISO, dateLabel: "身体年龄", primaryValue: age, secondaryValue: goal > 10 ? goal : nil, summaryText: String(format: "今日 · 身体年龄 %.1f · 目标 %.1f", age, goal)),
+                MetricTrendPoint(id: "\(todayISO)-actual", dateLabel: tr("实际", "Actual"), primaryValue: Double(max(18, snapshot.fitnessAgeDetail.chronologicalAge)), secondaryValue: goal > 10 ? goal : nil, summaryText: tr("实际年龄 · \(snapshot.fitnessAgeDetail.chronologicalAge) 岁", "Actual Age · \(snapshot.fitnessAgeDetail.chronologicalAge) yrs")),
+                MetricTrendPoint(id: todayISO, dateLabel: tr("身体年龄", "Fit Age"), primaryValue: age, secondaryValue: goal > 10 ? goal : nil, summaryText: tr(String(format: "今日 · 身体年龄 %.1f · 目标 %.1f", age, goal), String(format: "Today · Fit Age %.1f · Goal %.1f", age, goal))),
             ]
         case .steps:
             let bars = snapshot.steps.bars
             if !bars.isEmpty {
                 pts = bars.map { b in
                     let lbl = String(format: "%02d:00", b.id % 24)
-                    return MetricTrendPoint(id: "\(todayISO)-\(b.id)", dateLabel: lbl, primaryValue: Double(b.steps), goalValue: Double(snapshot.steps.dailyGoal), summaryText: "\(lbl) · \(GarminFormatter.groupedInteger(b.steps)) 步")
+                    return MetricTrendPoint(id: "\(todayISO)-\(b.id)", dateLabel: lbl, primaryValue: Double(b.steps), goalValue: Double(snapshot.steps.dailyGoal), summaryText: tr("\(lbl) · \(GarminFormatter.groupedInteger(b.steps)) 步", "\(lbl) · \(GarminFormatter.groupedInteger(b.steps)) steps"))
                 }
             } else {
-                pts = [MetricTrendPoint(id: todayISO, dateLabel: "今日", primaryValue: Double(snapshot.steps.totalSteps), goalValue: Double(snapshot.steps.dailyGoal), summaryText: "今日 · \(snapshot.steps.formattedSteps) 步")]
+                pts = [MetricTrendPoint(id: todayISO, dateLabel: tr("今日", "Today"), primaryValue: Double(snapshot.steps.totalSteps), goalValue: Double(snapshot.steps.dailyGoal), summaryText: tr("今日 · \(snapshot.steps.formattedSteps) 步", "Today · \(snapshot.steps.formattedSteps) steps"))]
             }
         case .calories:
             pts = [
-                MetricTrendPoint(id: "\(todayISO)-bmr", dateLabel: "静息", primaryValue: Double(snapshot.calories.bmrKcal), secondaryValue: 0, summaryText: "静息基础代谢 · \(snapshot.calories.bmrKcal) kcal"),
-                MetricTrendPoint(id: todayISO, dateLabel: "今日总计", primaryValue: Double(snapshot.calories.totalKcal), secondaryValue: Double(snapshot.calories.activeKcal), summaryText: "今日总计 · \(snapshot.calories.formattedTotal) · 运动 \(snapshot.calories.activeKcal) kcal"),
+                MetricTrendPoint(id: "\(todayISO)-bmr", dateLabel: tr("静息", "BMR"), primaryValue: Double(snapshot.calories.bmrKcal), secondaryValue: 0, summaryText: tr("静息基础代谢 · \(snapshot.calories.bmrKcal) kcal", "Resting BMR · \(snapshot.calories.bmrKcal) kcal")),
+                MetricTrendPoint(id: todayISO, dateLabel: tr("今日总计", "Total"), primaryValue: Double(snapshot.calories.totalKcal), secondaryValue: Double(snapshot.calories.activeKcal), summaryText: tr("今日总计 · \(snapshot.calories.formattedTotal) · 运动 \(snapshot.calories.activeKcal) kcal", "Total · \(snapshot.calories.formattedTotal) · Active \(snapshot.calories.activeKcal) kcal")),
             ]
         case .sleep:
             pts = [
-                MetricTrendPoint(id: todayISO, dateLabel: "昨晚", primaryValue: Double(snapshot.sleep.score), summaryText: "昨晚 · \(snapshot.sleep.score) 分 · \(snapshot.sleep.chineseDurationText)")
+                MetricTrendPoint(id: todayISO, dateLabel: tr("昨晚", "Last Night"), primaryValue: Double(snapshot.sleep.score), summaryText: tr("昨晚 · \(snapshot.sleep.score) 分 · \(snapshot.sleep.chineseDurationText)", "Last Night · \(snapshot.sleep.score) pts · \(snapshot.sleep.totalDurationText)"))
             ]
         case .trainingLoad:
             pts = [
-                MetricTrendPoint(id: todayISO, dateLabel: "今日", primaryValue: Double(snapshot.trainingStatus.sevenDayLoad), secondaryValue: Double(snapshot.trainingStatus.chronicLoad), summaryText: "今日 · 短期 \(snapshot.trainingStatus.sevenDayLoad) / 长期 \(snapshot.trainingStatus.chronicLoad)")
+                MetricTrendPoint(id: todayISO, dateLabel: tr("今日", "Today"), primaryValue: Double(snapshot.trainingStatus.sevenDayLoad), secondaryValue: Double(snapshot.trainingStatus.chronicLoad), summaryText: tr("今日 · 短期 \(snapshot.trainingStatus.sevenDayLoad) / 长期 \(snapshot.trainingStatus.chronicLoad)", "Today · Acute \(snapshot.trainingStatus.sevenDayLoad) / Chronic \(snapshot.trainingStatus.chronicLoad)"))
             ]
         case .hydration:
             pts = [
-                MetricTrendPoint(id: todayISO, dateLabel: "今日", primaryValue: Double(snapshot.hydration.intakeML), secondaryValue: Double(snapshot.hydration.goalML), goalValue: Double(snapshot.hydration.goalML), summaryText: "今日 · \(snapshot.hydration.intakeML) / \(snapshot.hydration.goalML) ml")
+                MetricTrendPoint(id: todayISO, dateLabel: tr("今日", "Today"), primaryValue: Double(snapshot.hydration.intakeML), secondaryValue: Double(snapshot.hydration.goalML), goalValue: Double(snapshot.hydration.goalML), summaryText: tr("今日 · \(snapshot.hydration.intakeML) / \(snapshot.hydration.goalML) ml", "Today · \(snapshot.hydration.intakeML) / \(snapshot.hydration.goalML) ml"))
             ]
         }
 

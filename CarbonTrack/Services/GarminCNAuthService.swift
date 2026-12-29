@@ -12,44 +12,61 @@ enum GarminCNError: LocalizedError, Sendable {
     var errorDescription: String? {
         switch self {
         case .invalidTicket:
-            "未能从佳明中国登录响应中提取有效的 ST 服务票据，请重试。"
+            tr(
+                "未能从佳明登录响应中提取有效的 ST 服务票据，请重试。",
+                "Could not extract a valid ST service ticket from the Garmin login response. Please try again."
+            )
         case .authenticationFailed(let detail):
-            "佳明中国认证失败：\(detail)"
+            tr("佳明认证失败：\(detail)", "Garmin authentication failed: \(detail)")
         case .sessionExpired:
-            "佳明中国登录凭证已过期，请重新连接账号。"
+            tr("佳明登录凭证已过期，请重新连接账号。", "Garmin session expired. Please sign in again.")
         case .invalidResponse(let code, let detail):
-            "佳明中国接口返回异常 (HTTP \(code))：\(detail)"
+            tr("佳明接口返回异常 (HTTP \(code))：\(detail)", "Garmin API error (HTTP \(code)): \(detail)")
         case .keychainFailure(let status):
-            "iOS 钥匙串保存凭证失败 (错误码 \(status))。"
+            tr("iOS 钥匙串保存凭证失败 (错误码 \(status))。", "Failed saving credentials to iOS Keychain (OSStatus \(status)).")
         }
     }
 }
 
-/// Dedicated Garmin China (`garmin.cn`) Authentication & Token Refresh Service.
+/// Dual-Region Garmin China (`garmin.cn`) & Garmin Global (`garmin.com`) Authentication & Token Refresh Service.
 /// Supports:
-/// 1. 2026 DI-OAuth2 Mobile Service Ticket exchange (`diauth.garmin.cn/di-oauth2-service/oauth/token`)
-/// 2. OAuth 1.0a Preauthorized -> OAuth 2.0 exchange fallback (`connectapi.garmin.cn/oauth-service/...`)
-/// 3. Official Garmin Connect Personal API Key exchange (`personal.connectapi.garmin.cn`)
+/// 1. 2026 DI-OAuth2 Mobile Service Ticket exchange (`diauth.garmin.{cn|com}/di-oauth2-service/oauth/token`)
+/// 2. OAuth 1.0a Preauthorized -> OAuth 2.0 exchange fallback (`connectapi.garmin.{cn|com}/oauth-service/...`)
+/// 3. Official Garmin Connect Personal API Key exchange (`personal.connectapi.garmin.{cn|com}`)
 /// 4. Direct Bearer Access Token import
 enum GarminCNAuthService {
-    private static let logger = Logger(subsystem: Bundle.main.bundleIdentifier ?? "com.beace.carbontrack", category: "GarminCNAuth")
+    private static let logger = Logger(subsystem: Bundle.main.bundleIdentifier ?? "com.beace.carbontrack", category: "GarminAuth")
 
-    // Garmin China official SSO entry URLs for WKWebView interactive login
-    nonisolated static let mobileSSODarkLoginURL = URL(
-        string: "https://sso.garmin.cn/mobile/sso/zh_CN/sign-in?clientId=GCM_ANDROID_DARK&service=https://mobile.integration.garmin.cn/gcm/android"
-    )!
-
-    nonisolated static let mobileSSOLightLoginURL = URL(
-        string: "https://sso.garmin.cn/mobile/sso/zh_CN/sign-in?clientId=GCM_ANDROID_LIGHT&service=https://mobile.integration.garmin.cn/gcm/android"
-    )!
-
-    nonisolated static func mobileSSOLoginURL(isDark: Bool) -> URL {
-        isDark ? mobileSSODarkLoginURL : mobileSSOLightLoginURL
+    // Official SSO entry URLs for WKWebView interactive login (`sso.garmin.cn` & `sso.garmin.com`)
+    nonisolated static func mobileSSOLoginURL(
+        isDark: Bool,
+        region: GarminRegion = .china,
+        language: CarbonLanguage = CarbonLanguageController.current
+    ) -> URL {
+        let clientID = isDark ? "GCM_ANDROID_DARK" : "GCM_ANDROID_LIGHT"
+        let localeCode = language.ssoLocaleCode
+        let service = region.mobileIntegrationServiceURL
+        return URL(
+            string: "https://\(region.ssoHost)/mobile/sso/\(localeCode)/sign-in?clientId=\(clientID)&service=\(service)"
+        )!
     }
 
-    nonisolated static let embedSSOLoginURL = URL(
-        string: "https://sso.garmin.cn/sso/signin?service=https%3A%2F%2Fsso.garmin.cn%2Fsso%2Fembed&gauthHost=https%3A%2F%2Fsso.garmin.cn%2Fsso&source=https%3A%2F%2Fsso.garmin.cn%2Fsso%2Fembed&redirectAfterAccountLoginUrl=https%3A%2F%2Fsso.garmin.cn%2Fsso%2Fembed&redirectAfterAccountCreationUrl=https%3A%2F%2Fsso.garmin.cn%2Fsso%2Fembed&clientId=GarminConnect&locale=zh_CN&id=gauth-widget&consumeServiceTicket=false"
-    )!
+    nonisolated static var embedSSOLoginURL: URL {
+        embedSSOLoginURL(region: .china)
+    }
+
+    nonisolated static func embedSSOLoginURL(
+        region: GarminRegion,
+        language: CarbonLanguage = CarbonLanguageController.current
+    ) -> URL {
+        let host = region.ssoHost
+        let localeCode = language.ssoLocaleCode
+        let embedEncoded = "https%3A%2F%2F\(host)%2Fsso%2Fembed"
+        let gauthEncoded = "https%3A%2F%2F\(host)%2Fsso"
+        return URL(
+            string: "https://\(host)/sso/signin?service=\(embedEncoded)&gauthHost=\(gauthEncoded)&source=\(embedEncoded)&redirectAfterAccountLoginUrl=\(embedEncoded)&redirectAfterAccountCreationUrl=\(embedEncoded)&clientId=GarminConnect&locale=\(localeCode)&id=gauth-widget&consumeServiceTicket=false"
+        )!
+    }
 
     private static let diClientIDs = [
         "GARMIN_CONNECT_MOBILE_ANDROID_DI_2025Q2",
@@ -57,10 +74,13 @@ enum GarminCNAuthService {
         "GARMIN_CONNECT_MOBILE_IOS_DI",
     ]
 
-    private static let diGrantTypes = [
-        "https://connectapi.garmin.cn/di-oauth2-service/oauth/grant/service_ticket",
-        "https://connectapi.garmin.com/di-oauth2-service/oauth/grant/service_ticket",
-    ]
+    nonisolated static func diGrantTypes(for region: GarminRegion) -> [String] {
+        let primary = "https://\(region.connectAPIHost)/di-oauth2-service/oauth/grant/service_ticket"
+        let alternate = region == .china
+            ? "https://connectapi.garmin.com/di-oauth2-service/oauth/grant/service_ticket"
+            : "https://connectapi.garmin.cn/di-oauth2-service/oauth/grant/service_ticket"
+        return [primary, alternate]
+    }
 
     private static var configuredOAuth1ConsumerKey: String? {
         let env = ProcessInfo.processInfo.environment["GARMIN_OAUTH1_CONSUMER_KEY"]?.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -88,24 +108,28 @@ enum GarminCNAuthService {
 
     // MARK: - Exchange `ST-...` Ticket -> `GarminCNSession`
 
-    static func exchangeServiceTicket(_ rawTicket: String) async throws -> GarminCNSession {
+    static func exchangeServiceTicket(
+        _ rawTicket: String,
+        region: GarminRegion = .china
+    ) async throws -> GarminCNSession {
         guard let ticket = extractServiceTicket(from: rawTicket) else {
             throw GarminCNError.invalidTicket
         }
-        logger.info("Exchanging Garmin.cn service ticket (prefix ST-)")
+        logger.info("Exchanging Garmin (\(region.domainSuffix, privacy: .public)) service ticket (prefix ST-)")
 
-        var lastErrorDetail = "未知错误"
+        var lastErrorDetail = tr("未知错误", "Unknown error")
 
-        // 1. Primary path: 2026 DI-OAuth2 token exchange on `diauth.garmin.cn`
+        // 1. Primary path: 2026 DI-OAuth2 token exchange on `diauth.garmin.{cn|com}`
         for clientID in diClientIDs {
-            for grantType in diGrantTypes {
+            for grantType in diGrantTypes(for: region) {
                 do {
                     let session = try await exchangeViaDIOAuth2(
                         ticket: ticket,
                         clientID: clientID,
-                        grantType: grantType
+                        grantType: grantType,
+                        region: region
                     )
-                    logger.info("Garmin.cn DI-OAuth2 exchange succeeded with client \(clientID, privacy: .public)")
+                    logger.info("Garmin (\(region.domainSuffix, privacy: .public)) DI-OAuth2 exchange succeeded with client \(clientID, privacy: .public)")
                     return session
                 } catch {
                     lastErrorDetail = error.localizedDescription
@@ -113,26 +137,29 @@ enum GarminCNAuthService {
             }
         }
 
-        // 2. Automatic fallback: OAuth 1.0a Preauthorized -> OAuth 2.0 exchange on `connectapi.garmin.cn`
+        // 2. Automatic fallback: OAuth 1.0a Preauthorized -> OAuth 2.0 exchange on `connectapi.garmin.{cn|com}`
         do {
-            let session = try await exchangeViaOAuth1Preauthorized(ticket: ticket)
-            logger.info("Garmin.cn OAuth1->OAuth2 fallback exchange succeeded")
+            let session = try await exchangeViaOAuth1Preauthorized(ticket: ticket, region: region)
+            logger.info("Garmin (\(region.domainSuffix, privacy: .public)) OAuth1->OAuth2 fallback exchange succeeded")
             return session
         } catch {
-            logger.error("Garmin.cn ticket exchange failed across DI-OAuth2 and OAuth1: \(error.localizedDescription, privacy: .public)")
-            throw GarminCNError.authenticationFailed("\(lastErrorDetail)；备用通道：\(error.localizedDescription)")
+            logger.error("Garmin (\(region.domainSuffix, privacy: .public)) ticket exchange failed across DI-OAuth2 and OAuth1: \(error.localizedDescription, privacy: .public)")
+            throw GarminCNError.authenticationFailed("\(lastErrorDetail) | \(error.localizedDescription)")
         }
     }
 
     // MARK: - Official Personal API Key Exchange
 
-    static func exchangePersonalAPIKey(_ apiKey: String) async throws -> GarminCNSession {
+    static func exchangePersonalAPIKey(
+        _ apiKey: String,
+        region: GarminRegion = .china
+    ) async throws -> GarminCNSession {
         let cleanKey = apiKey.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !cleanKey.isEmpty else {
-            throw GarminCNError.authenticationFailed("Personal API Key 不能为空")
+            throw GarminCNError.authenticationFailed(tr("Personal API Key 不能为空", "Personal API Key cannot be empty"))
         }
 
-        let endpoint = URL(string: "https://personal.connectapi.garmin.cn/personalapitoken-service/personal-api/personal-api-key/token")!
+        let endpoint = URL(string: "https://\(region.personalAPIHost)/personalapitoken-service/personal-api/personal-api-key/token")!
         var request = URLRequest(url: endpoint)
         request.httpMethod = "POST"
         request.setValue("ApiKey \(cleanKey)", forHTTPHeaderField: "Authorization")
@@ -147,11 +174,12 @@ enum GarminCNAuthService {
               !token.isEmpty
         else {
             let body = String(data: data, encoding: .utf8) ?? ""
-            throw GarminCNError.authenticationFailed("Personal API Key 换取令牌失败 (HTTP \(statusCode)) \(body.prefix(120))")
+            throw GarminCNError.authenticationFailed("Personal API Key (HTTP \(statusCode)) \(body.prefix(120))")
         }
 
         let expiresIn = (json["expires_in"] as? Double) ?? (json["expiresIn"] as? Double) ?? 3600
         return GarminCNSession(
+            region: region,
             authMethod: .personalAPIKey,
             accessToken: token,
             refreshToken: nil,
@@ -166,7 +194,7 @@ enum GarminCNAuthService {
         guard session.isAccessTokenExpired else {
             return session
         }
-        logger.info("Refreshing expiring Garmin.cn access token (method: \(session.authMethod.rawValue, privacy: .public))")
+        logger.info("Refreshing expiring Garmin (\(session.region.domainSuffix, privacy: .public)) access token (method: \(session.authMethod.rawValue, privacy: .public))")
 
         switch session.authMethod {
         case .diOAuth2:
@@ -174,7 +202,11 @@ enum GarminCNAuthService {
                 throw GarminCNError.sessionExpired
             }
             let clientID = session.clientID ?? diClientIDs[0]
-            var refreshed = try await refreshDIOAuth2Token(refreshToken: refreshToken, clientID: clientID)
+            var refreshed = try await refreshDIOAuth2Token(
+                refreshToken: refreshToken,
+                clientID: clientID,
+                region: session.region
+            )
             copyCachedProfileMetadata(from: session, to: &refreshed)
             return refreshed
 
@@ -196,7 +228,8 @@ enum GarminCNAuthService {
                 oauth1Token: o1Token,
                 oauth1Secret: o1Secret,
                 consumerKey: resolvedConsumer.key,
-                consumerSecret: resolvedConsumer.secret
+                consumerSecret: resolvedConsumer.secret,
+                region: session.region
             )
             copyCachedProfileMetadata(from: session, to: &refreshed)
             return refreshed
@@ -205,7 +238,7 @@ enum GarminCNAuthService {
             guard let apiKey = session.personalAPIKey else {
                 throw GarminCNError.sessionExpired
             }
-            var refreshed = try await exchangePersonalAPIKey(apiKey)
+            var refreshed = try await exchangePersonalAPIKey(apiKey, region: session.region)
             copyCachedProfileMetadata(from: session, to: &refreshed)
             return refreshed
 
@@ -215,6 +248,7 @@ enum GarminCNAuthService {
     }
 
     private static func copyCachedProfileMetadata(from source: GarminCNSession, to target: inout GarminCNSession) {
+        target.region = source.region
         target.displayName = source.displayName
         target.fullName = source.fullName
         target.avatarURL = source.avatarURL
@@ -225,14 +259,15 @@ enum GarminCNAuthService {
         target.levelUpdateDate = source.levelUpdateDate
     }
 
-    // MARK: - DI-OAuth2 Implementation (`diauth.garmin.cn`)
+    // MARK: - DI-OAuth2 Implementation (`diauth.garmin.{cn|com}`)
 
     private static func exchangeViaDIOAuth2(
         ticket: String,
         clientID: String,
-        grantType: String
+        grantType: String,
+        region: GarminRegion
     ) async throws -> GarminCNSession {
-        let url = URL(string: "https://diauth.garmin.cn/di-oauth2-service/oauth/token")!
+        let url = URL(string: "https://\(region.diAuthHost)/di-oauth2-service/oauth/token")!
         var request = URLRequest(url: url)
         request.httpMethod = "POST"
         let basicCreds = Data("\(clientID):".utf8).base64EncodedString()
@@ -246,7 +281,7 @@ enum GarminCNAuthService {
             ("client_id", clientID),
             ("service_ticket", ticket),
             ("grant_type", grantType),
-            ("service_url", "https://mobile.integration.garmin.cn/gcm/android"),
+            ("service_url", region.mobileIntegrationServiceURL),
         ]
         request.httpBody = formURLEncodedData(formItems)
 
@@ -264,6 +299,7 @@ enum GarminCNAuthService {
         let refreshToken = json["refresh_token"] as? String
         let expiresIn = (json["expires_in"] as? Double) ?? Double(json["expires_in"] as? Int ?? 3600)
         return GarminCNSession(
+            region: region,
             authMethod: .diOAuth2,
             accessToken: accessToken,
             refreshToken: refreshToken,
@@ -274,9 +310,10 @@ enum GarminCNAuthService {
 
     private static func refreshDIOAuth2Token(
         refreshToken: String,
-        clientID: String
+        clientID: String,
+        region: GarminRegion
     ) async throws -> GarminCNSession {
-        let url = URL(string: "https://diauth.garmin.cn/di-oauth2-service/oauth/token")!
+        let url = URL(string: "https://\(region.diAuthHost)/di-oauth2-service/oauth/token")!
         var request = URLRequest(url: url)
         request.httpMethod = "POST"
         let basicCreds = Data("\(clientID):".utf8).base64EncodedString()
@@ -305,6 +342,7 @@ enum GarminCNAuthService {
         let nextRefresh = (json["refresh_token"] as? String) ?? refreshToken
         let expiresIn = (json["expires_in"] as? Double) ?? Double(json["expires_in"] as? Int ?? 3600)
         return GarminCNSession(
+            region: region,
             authMethod: .diOAuth2,
             accessToken: accessToken,
             refreshToken: nextRefresh,
@@ -313,7 +351,7 @@ enum GarminCNAuthService {
         )
     }
 
-    // MARK: - OAuth 1.0a Preauthorized -> OAuth 2.0 Fallback (`connectapi.garmin.cn`)
+    // MARK: - OAuth 1.0a Preauthorized -> OAuth 2.0 Fallback (`connectapi.garmin.{cn|com}`)
 
     private static func fetchOAuth1ConsumerCredentials() async -> (key: String, secret: String)? {
         if let key = configuredOAuth1ConsumerKey, let secret = configuredOAuth1ConsumerSecret {
@@ -336,14 +374,17 @@ enum GarminCNAuthService {
         return nil
     }
 
-    private static func exchangeViaOAuth1Preauthorized(ticket: String) async throws -> GarminCNSession {
+    private static func exchangeViaOAuth1Preauthorized(
+        ticket: String,
+        region: GarminRegion
+    ) async throws -> GarminCNSession {
         guard let consumer = await fetchOAuth1ConsumerCredentials() else {
-            throw GarminCNError.authenticationFailed("未能获取 OAuth1 客户端配置")
+            throw GarminCNError.authenticationFailed(tr("未能获取 OAuth1 客户端配置", "Failed fetching OAuth1 client config"))
         }
-        let baseURL = "https://connectapi.garmin.cn/oauth-service/oauth/preauthorized"
+        let baseURL = "https://\(region.connectAPIHost)/oauth-service/oauth/preauthorized"
         let queryParams: [(String, String)] = [
             ("accepts-mfa-tokens", "true"),
-            ("login-url", "https://sso.garmin.cn/sso/embed"),
+            ("login-url", "https://\(region.ssoHost)/sso/embed"),
             ("ticket", ticket),
         ]
 
@@ -378,14 +419,15 @@ enum GarminCNAuthService {
               let oauthSecret = parsed["oauth_token_secret"],
               !oauthToken.isEmpty
         else {
-            throw GarminCNError.authenticationFailed("OAuth1 响应缺少 oauth_token")
+            throw GarminCNError.authenticationFailed(tr("OAuth1 响应缺少 oauth_token", "OAuth1 response missing oauth_token"))
         }
 
         return try await exchangeOAuth1ForOAuth2(
             oauth1Token: oauthToken,
             oauth1Secret: oauthSecret,
             consumerKey: consumer.key,
-            consumerSecret: consumer.secret
+            consumerSecret: consumer.secret,
+            region: region
         )
     }
 
@@ -393,9 +435,10 @@ enum GarminCNAuthService {
         oauth1Token: String,
         oauth1Secret: String,
         consumerKey: String,
-        consumerSecret: String
+        consumerSecret: String,
+        region: GarminRegion
     ) async throws -> GarminCNSession {
-        let baseURL = "https://connectapi.garmin.cn/oauth-service/oauth/exchange/user/2.0"
+        let baseURL = "https://\(region.connectAPIHost)/oauth-service/oauth/exchange/user/2.0"
         var request = URLRequest(url: URL(string: baseURL)!)
         request.httpMethod = "POST"
         request.setValue("com.garmin.android.apps.connectmobile", forHTTPHeaderField: "User-Agent")
@@ -427,6 +470,7 @@ enum GarminCNAuthService {
 
         let expiresIn = (json["expires_in"] as? Double) ?? Double(json["expires_in"] as? Int ?? 3600)
         return GarminCNSession(
+            region: region,
             authMethod: .oauth1Preauthorized,
             accessToken: accessToken,
             refreshToken: json["refresh_token"] as? String,

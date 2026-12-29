@@ -106,7 +106,7 @@ struct MyDayView: View {
                     .foregroundStyle(CarbonTheme.onErrorContainer)
                     .lineLimit(2)
                 Spacer(minLength: 4)
-                Text("设置")
+                Text(tr("设置", "Settings"))
                     .font(CarbonTheme.Typography.labelSm)
                     .foregroundStyle(CarbonTheme.error)
             }
@@ -133,11 +133,11 @@ struct MyDayView: View {
                     Image(systemName: "sparkles")
                         .font(.system(size: 14, weight: .bold))
                         .foregroundStyle(CarbonTheme.primary)
-                    Text("综合训练准备度")
+                    Text(tr("综合训练准备度", "Training Readiness"))
                         .font(CarbonTheme.Typography.titleMd)
                         .foregroundStyle(CarbonTheme.onSurface)
                     if r.isSynthesizedForFR255 {
-                        Text("FR255 越级合成")
+                        Text(tr("FR255 越级合成", "FR255 Synthesized"))
                             .font(.system(size: 10, weight: .bold, design: .monospaced))
                             .foregroundStyle(CarbonTheme.primary)
                             .padding(.horizontal, 6)
@@ -165,7 +165,7 @@ struct MyDayView: View {
                         .foregroundStyle(CarbonTheme.onSurfaceVariant)
                 }
 
-                Text(r.headlineAdvice)
+                Text(tl(r.headlineAdvice))
                     .font(CarbonTheme.Typography.bodySm)
                     .foregroundStyle(CarbonTheme.onSurfaceVariant)
                     .fixedSize(horizontal: false, vertical: true)
@@ -181,14 +181,14 @@ struct MyDayView: View {
             ) {
                 ForEach(r.factors) { fac in
                     VStack(alignment: .leading, spacing: 2) {
-                        Text(fac.label)
+                        Text(tl(fac.label))
                             .font(.system(size: 10))
                             .foregroundStyle(CarbonTheme.onSurfaceVariant)
                         HStack(spacing: 4) {
                             Circle()
                                 .fill(fac.score >= 75 ? CarbonTheme.secondary : (fac.score >= 55 ? CarbonTheme.tertiary : CarbonTheme.hr))
                                 .frame(width: 6, height: 6)
-                            Text(fac.valueText)
+                            Text(tl(fac.valueText))
                                 .font(.system(size: 11, weight: .bold, design: .monospaced))
                                 .monospacedDigit()
                                 .foregroundStyle(CarbonTheme.onSurface)
@@ -212,11 +212,11 @@ struct MyDayView: View {
     private var heroFocusSection: some View {
         VStack(alignment: .leading, spacing: CarbonTheme.Spacing.md) {
             HStack {
-                Text("今日焦点")
+                Text(tr("今日焦点", "Today's Focus"))
                     .font(CarbonTheme.Typography.titleMd)
                     .foregroundStyle(CarbonTheme.onSurface)
                 Spacer()
-                Text(snap.dateHeaderText)
+                Text(tl(snap.dateHeaderText))
                     .font(CarbonTheme.Typography.bodySm)
                     .foregroundStyle(CarbonTheme.onSurfaceVariant)
             }
@@ -239,7 +239,7 @@ struct MyDayView: View {
                                 .font(.system(size: 15, weight: .bold))
                                 .foregroundStyle(CarbonTheme.secondary)
                                 .symbolEffect(.bounce, value: snap.bodyBattery.currentScore)
-                            Text("身体电量")
+                            Text(tr("身体电量", "Body Battery"))
                                 .font(CarbonTheme.Typography.titleMd)
                                 .foregroundStyle(CarbonTheme.onSurface)
                         }
@@ -266,12 +266,12 @@ struct MyDayView: View {
                                     .foregroundStyle(CarbonTheme.onSurfaceVariant)
                             }
                             HStack(spacing: CarbonTheme.Spacing.sm) {
-                                Text("+\(snap.bodyBattery.sleepCharge) 充能")
+                                Text(tr("+\(snap.bodyBattery.sleepCharge) 充能", "+\(snap.bodyBattery.sleepCharge) Charged"))
                                     .foregroundStyle(CarbonTheme.secondary)
-                                Text("-\(abs(snap.bodyBattery.activityDrain)) 耗能")
+                                Text(tr("-\(abs(snap.bodyBattery.activityDrain)) 耗能", "-\(abs(snap.bodyBattery.activityDrain)) Drained"))
                                     .foregroundStyle(CarbonTheme.onSurfaceVariant)
                                 if let sampleClock = snap.bodyBattery.latestSampleTimeText {
-                                    Text("· 采样 \(sampleClock)")
+                                    Text(tr("· 采样 \(sampleClock)", "· \(sampleClock)"))
                                         .foregroundStyle(CarbonTheme.onSurfaceVariant.opacity(0.85))
                                 }
                             }
@@ -289,7 +289,7 @@ struct MyDayView: View {
                             HStack(spacing: 6) {
                                 ForEach(snap.bodyBattery.factorEvents.prefix(4)) { ev in
                                     let isPos = ev.deltaScore >= 0
-                                    Text("\(ev.title) \(isPos ? "+" : "")\(ev.deltaScore)")
+                                    Text("\(tl(ev.title)) \(isPos ? "+" : "")\(ev.deltaScore)")
                                         .font(.system(size: 10.5, weight: .semibold, design: .monospaced))
                                         .foregroundStyle(isPos ? CarbonTheme.secondary : CarbonTheme.tertiary)
                                         .padding(.horizontal, 8)
@@ -317,13 +317,13 @@ struct MyDayView: View {
                             Image(systemName: "gauge.with.dots.needle.67percent")
                                 .font(.system(size: 16, weight: .semibold))
                                 .foregroundStyle(CarbonTheme.primary)
-                            Text("训练负荷")
+                            Text(tr("训练负荷", "Training Load"))
                                 .font(CarbonTheme.Typography.titleMd)
                                 .foregroundStyle(CarbonTheme.onSurface)
                         }
                         Spacer()
                         HStack(spacing: 6) {
-                            Text(snap.trainingStatus.shortStatusWord)
+                            Text(tl(snap.trainingStatus.shortStatusWord))
                                 .font(CarbonTheme.Typography.labelSm)
                                 .foregroundStyle(CarbonTheme.secondary)
                             Image(systemName: "chevron.right")
@@ -339,7 +339,7 @@ struct MyDayView: View {
                                 .monospacedDigit()
                                 .contentTransition(.numericText())
                                 .foregroundStyle(CarbonTheme.onSurface)
-                            Text("短期/长期负荷")
+                            Text(tr("短期/长期负荷", "Acute / Chronic"))
                                 .font(CarbonTheme.Typography.bodySm)
                                 .foregroundStyle(CarbonTheme.onSurfaceVariant)
                         }
@@ -352,7 +352,7 @@ struct MyDayView: View {
                                 .monospacedDigit()
                                 .contentTransition(.numericText())
                                 .foregroundStyle(CarbonTheme.primary)
-                            Text("负荷比 (ACWR)")
+                            Text(tr("负荷比 (ACWR)", "Load Ratio (ACWR)"))
                                 .font(CarbonTheme.Typography.bodySm)
                                 .foregroundStyle(CarbonTheme.onSurfaceVariant)
                         }
@@ -385,11 +385,11 @@ struct MyDayView: View {
     private var dailyBiometricsGridSection: some View {
         VStack(alignment: .leading, spacing: CarbonTheme.Spacing.md) {
             HStack {
-                Text("概览指标")
+                Text(tr("概览指标", "At a Glance"))
                     .font(CarbonTheme.Typography.titleMd)
                     .foregroundStyle(CarbonTheme.onSurface)
                 Spacer()
-                Text("点击查看多周期趋势曲线")
+                Text(tr("点击查看多周期趋势曲线", "Tap for multi-range trends"))
                     .font(CarbonTheme.Typography.bodySm)
                     .foregroundStyle(CarbonTheme.primary)
             }
@@ -418,7 +418,7 @@ struct MyDayView: View {
         let freshness = snap.heartRate.freshnessState(isDemo: snap.isDemoData)
         let lastBPM = snap.heartRate.currentBPM > 0 ? snap.heartRate.currentBPM : snap.heartRate.restingBPM
         let rhr = snap.heartRate.restingBPM > 0 ? snap.heartRate.restingBPM : lastBPM
-        let sampleClock = snap.heartRate.latestSampleTimeText ?? "上次"
+        let sampleClock = snap.heartRate.latestSampleTimeText ?? tr("上次", "Prev")
 
         let heroBPM: Int = if isBLELive, let live = ble.liveBPM {
             live
@@ -430,25 +430,37 @@ struct MyDayView: View {
 
         let statusLineText: String = if isBLELive {
             if let rr = ble.latestRRIntervalMs {
-                "\(ble.shortDeviceLabel(ble.connectedDeviceName)) 秒级直连 · RR \(rr)ms"
+                tr(
+                    "\(ble.shortDeviceLabel(ble.connectedDeviceName)) 秒级直连 · RR \(rr)ms",
+                    "\(ble.shortDeviceLabel(ble.connectedDeviceName)) Live BLE · RR \(rr)ms"
+                )
             } else {
-                "\(ble.shortDeviceLabel(ble.connectedDeviceName)) 蓝牙秒级直连"
+                tr(
+                    "\(ble.shortDeviceLabel(ble.connectedDeviceName)) 蓝牙秒级直连",
+                    "\(ble.shortDeviceLabel(ble.connectedDeviceName)) Live BLE"
+                )
             }
         } else {
             switch freshness {
             case .liveRecent:
-                snap.heartRate.latestSampleTimeText.map { "最新云端采样 \($0)" } ?? "最新同步心率"
+                snap.heartRate.latestSampleTimeText.map { tr("最新云端采样 \($0)", "Latest Sync \($0)") } ?? tr("最新同步心率", "Synced Heart Rate")
             case .offWrist:
-                "今日静息 · 未佩戴 (\(sampleClock) \(lastBPM))"
+                tr("今日静息 · 未佩戴 (\(sampleClock) \(lastBPM))", "RHR · Off Wrist (\(sampleClock) \(lastBPM))")
             case .awaitingWatchUpload:
-                "今日静息 · 上次 \(sampleClock) (\(lastBPM))"
+                tr("今日静息 · 上次 \(sampleClock) (\(lastBPM))", "Today RHR · Last \(sampleClock) (\(lastBPM))")
             }
         }
 
         let bottomLineText: String = if isBLELive || freshness == .liveRecent {
-            "\(rhr) bpm 静止 · 7日均 \(snap.heartRate.sevenDayRestingAvgBPM)"
+            tr(
+                "\(rhr) bpm 静止 · 7日均 \(snap.heartRate.sevenDayRestingAvgBPM)",
+                "\(rhr) bpm RHR · 7D Avg \(snap.heartRate.sevenDayRestingAvgBPM)"
+            )
         } else {
-            "过去7天平均静息 \(snap.heartRate.sevenDayRestingAvgBPM) bpm"
+            tr(
+                "过去7天平均静息 \(snap.heartRate.sevenDayRestingAvgBPM) bpm",
+                "7D Avg Resting \(snap.heartRate.sevenDayRestingAvgBPM) bpm"
+            )
         }
 
         let sparkValues: [Double] = {
@@ -471,7 +483,7 @@ struct MyDayView: View {
                         .font(.system(size: 13, weight: .semibold))
                         .foregroundStyle(CarbonTheme.hr)
                         .symbolEffect(.pulse, isActive: isBLELive)
-                    Text("心率")
+                    Text(tr("心率", "Heart Rate"))
                         .font(CarbonTheme.Typography.titleMd)
                         .foregroundStyle(CarbonTheme.onSurface)
                         .lineLimit(1)
@@ -481,7 +493,7 @@ struct MyDayView: View {
                             Circle()
                                 .fill(CarbonTheme.secondary)
                                 .frame(width: 6, height: 6)
-                            Text("实时")
+                            Text(tr("实时", "LIVE"))
                                 .font(.system(size: 10, weight: .bold))
                                 .foregroundStyle(CarbonTheme.secondary)
                         }
@@ -532,7 +544,7 @@ struct MyDayView: View {
                 )
                 .frame(height: 28)
 
-                Text(isBLELive && ble.liveRecentSeries.count >= 4 ? "蓝牙实时脉搏波形" : "过去 4 小时")
+                Text(isBLELive && ble.liveRecentSeries.count >= 4 ? tr("蓝牙实时脉搏波形", "Live BLE Pulse") : tr("过去 4 小时", "Last 4 Hours"))
                     .font(.system(size: 10))
                     .foregroundStyle(isBLELive ? CarbonTheme.secondary : CarbonTheme.onSurfaceVariant)
             }
@@ -548,7 +560,7 @@ struct MyDayView: View {
             onNavigate(.metricHistory(.calories))
         } label: {
             VStack(alignment: .leading, spacing: CarbonTheme.Spacing.sm) {
-                tileHeader(title: "热量消耗", symbol: "flame.fill", tint: CarbonTheme.secondary)
+                tileHeader(title: tr("热量消耗", "Calories"), symbol: "flame.fill", tint: CarbonTheme.secondary)
 
                 VStack(alignment: .leading, spacing: 2) {
                     Text(snap.calories.formattedTotal)
@@ -558,7 +570,7 @@ struct MyDayView: View {
                         .foregroundStyle(CarbonTheme.onSurface)
                         .lineLimit(1)
                         .minimumScaleFactor(0.8)
-                    Text("总千卡 (kcal)")
+                    Text(tr("总千卡 (kcal)", "Total kcal"))
                         .font(.system(size: 11))
                         .foregroundStyle(CarbonTheme.onSurfaceVariant)
                 }
@@ -580,7 +592,7 @@ struct MyDayView: View {
                             .font(CarbonTheme.Typography.monoSm)
                             .monospacedDigit()
                             .foregroundStyle(CarbonTheme.primary)
-                        Text("运动")
+                        Text(tr("运动", "Active"))
                             .font(.system(size: 10))
                             .foregroundStyle(CarbonTheme.onSurfaceVariant)
                     }
@@ -590,7 +602,7 @@ struct MyDayView: View {
                             .font(CarbonTheme.Typography.monoSm)
                             .monospacedDigit()
                             .foregroundStyle(CarbonTheme.onSurface)
-                        Text("静息消耗")
+                        Text(tr("静息消耗", "Resting"))
                             .font(.system(size: 10))
                             .foregroundStyle(CarbonTheme.onSurfaceVariant)
                     }
@@ -608,7 +620,7 @@ struct MyDayView: View {
             onNavigate(.metricHistory(.stress))
         } label: {
             VStack(alignment: .leading, spacing: CarbonTheme.Spacing.sm) {
-                tileHeader(title: "压力", symbol: "brain.head.profile", tint: CarbonTheme.tertiary)
+                tileHeader(title: tr("压力", "Stress"), symbol: "brain.head.profile", tint: CarbonTheme.tertiary)
 
                 ZStack {
                     Circle()
@@ -642,7 +654,7 @@ struct MyDayView: View {
                 HStack {
                     Text("00:00")
                     Spacer()
-                    Text("放松 \(snap.stress.restDurationText)")
+                    Text(tr("放松 \(snap.stress.restDurationText)", "Rest \(snap.stress.restDurationText)"))
                 }
                 .font(.system(size: 10))
                 .foregroundStyle(CarbonTheme.onSurfaceVariant)
@@ -659,7 +671,7 @@ struct MyDayView: View {
             onNavigate(.metricHistory(.steps))
         } label: {
             VStack(alignment: .leading, spacing: CarbonTheme.Spacing.sm) {
-                tileHeader(title: "步数", symbol: "figure.walk", tint: CarbonTheme.secondary)
+                tileHeader(title: tr("步数", "Steps"), symbol: "figure.walk", tint: CarbonTheme.secondary)
 
                 VStack(spacing: 3) {
                     ZStack {
@@ -681,7 +693,7 @@ struct MyDayView: View {
                     }
                     .frame(width: 62, height: 62)
 
-                    Text("目标 \(snap.steps.formattedGoal)")
+                    Text(tr("目标 \(snap.steps.formattedGoal)", "Goal \(snap.steps.formattedGoal)"))
                         .font(.system(size: 10, weight: .semibold, design: .monospaced))
                         .foregroundStyle(CarbonTheme.onSurfaceVariant)
                 }
@@ -698,7 +710,7 @@ struct MyDayView: View {
                                         .font(.system(size: 9, weight: .bold))
                                         .foregroundStyle(CarbonTheme.secondary)
                                 } else {
-                                    Text(day.shortWeekday)
+                                    Text(tl(day.shortWeekday))
                                         .font(.system(size: 10, weight: day.isToday ? .bold : .regular))
                                         .foregroundStyle(day.isToday ? CarbonTheme.primary : CarbonTheme.onSurfaceVariant)
                                 }
@@ -707,7 +719,7 @@ struct MyDayView: View {
                         }
                     }
                 }
-                Text("过去 7 天达标记录")
+                Text(tr("过去 7 天达标记录", "Last 7 Days Streak"))
                     .font(.system(size: 10))
                     .foregroundStyle(CarbonTheme.onSurfaceVariant)
             }
@@ -729,7 +741,7 @@ struct MyDayView: View {
                         Image(systemName: "moon.zzz.fill")
                             .font(.system(size: 15))
                             .foregroundStyle(CarbonTheme.sleep)
-                        Text("睡眠分数")
+                        Text(tr("睡眠分数", "Sleep Score"))
                             .font(CarbonTheme.Typography.titleMd)
                             .foregroundStyle(CarbonTheme.onSurface)
                     }
@@ -741,7 +753,7 @@ struct MyDayView: View {
                         Image(systemName: "chevron.right")
                             .font(.system(size: 12, weight: .semibold))
                             .foregroundStyle(CarbonTheme.onSurfaceVariant)
-                    }
+                        }
                 }
 
                 HStack(alignment: .firstTextBaseline) {
@@ -751,7 +763,7 @@ struct MyDayView: View {
                             .monospacedDigit()
                             .contentTransition(.numericText())
                             .foregroundStyle(CarbonTheme.sleep)
-                        Text("分")
+                        Text(tr("分", "pts"))
                             .font(CarbonTheme.Typography.bodySm)
                             .foregroundStyle(CarbonTheme.onSurfaceVariant)
                     }
@@ -759,11 +771,11 @@ struct MyDayView: View {
                     Spacer()
 
                     VStack(alignment: .trailing, spacing: 2) {
-                        Text(snap.sleep.chineseDurationText)
+                        Text(snap.sleep.localizedDurationText)
                             .font(CarbonTheme.Typography.titleMd)
                             .monospacedDigit()
                             .foregroundStyle(CarbonTheme.onSurface)
-                        Text("持续时间")
+                        Text(tr("持续时间", "Duration"))
                             .font(CarbonTheme.Typography.bodySm)
                             .foregroundStyle(CarbonTheme.onSurfaceVariant)
                     }
@@ -775,7 +787,7 @@ struct MyDayView: View {
                 HStack {
                     Text(snap.sleep.bedtimeText)
                     Spacer()
-                    Text("深睡 \(snap.sleep.deepDurationText) · REM \(snap.sleep.remDurationText)")
+                    Text(tr("深睡 \(snap.sleep.deepDurationText) · REM \(snap.sleep.remDurationText)", "Deep \(snap.sleep.deepDurationText) · REM \(snap.sleep.remDurationText)"))
                         .foregroundStyle(CarbonTheme.sleep)
                     Spacer()
                     Text(snap.sleep.wakeTimeText)
@@ -787,12 +799,12 @@ struct MyDayView: View {
                     Image(systemName: "sparkles.tv")
                         .font(.system(size: 11))
                         .foregroundStyle(CarbonTheme.sleep)
-                    Text("睡眠教练：今晚建议 \(snap.sleep.coach.recommendedDurationText)")
+                    Text(tr("睡眠教练：今晚建议 \(snap.sleep.coach.recommendedDurationText)", "Sleep Coach: Tonight \(snap.sleep.coach.recommendedDurationText)"))
                         .font(.system(size: 11, weight: .semibold))
                         .foregroundStyle(CarbonTheme.onSurface)
                     Spacer()
                     if snap.sleep.coach.totalNapMinutes > 0 {
-                        Text("小睡 \(snap.sleep.coach.totalNapMinutes)m")
+                        Text(tr("小睡 \(snap.sleep.coach.totalNapMinutes)m", "Nap \(snap.sleep.coach.totalNapMinutes)m"))
                             .font(.system(size: 10.5, weight: .bold, design: .monospaced))
                             .foregroundStyle(CarbonTheme.secondary)
                             .padding(.horizontal, 7)
@@ -816,7 +828,7 @@ struct MyDayView: View {
                 onNavigate(.metricHistory(.spo2))
             } label: {
                 VStack(alignment: .leading, spacing: CarbonTheme.Spacing.sm) {
-                    tileHeader(title: "血氧与呼吸", symbol: "lungs.fill", tint: CarbonTheme.secondary)
+                    tileHeader(title: tr("血氧与呼吸", "SpO2 & Resp."), symbol: "lungs.fill", tint: CarbonTheme.secondary)
 
                     HStack(alignment: .firstTextBaseline, spacing: 3) {
                         Text("\(snap.spo2Respiration.averageSpO2)%")
@@ -829,18 +841,18 @@ struct MyDayView: View {
                             .foregroundStyle(CarbonTheme.onSurfaceVariant)
                     }
 
-                    Text("最低 \(snap.spo2Respiration.lowestSpO2)% · 睡眠 \(snap.spo2Respiration.sleepSpO2)%")
+                    Text(tr("最低 \(snap.spo2Respiration.lowestSpO2)% · 睡眠 \(snap.spo2Respiration.sleepSpO2)%", "Low \(snap.spo2Respiration.lowestSpO2)% · Sleep \(snap.spo2Respiration.sleepSpO2)%"))
                         .font(.system(size: 11, design: .monospaced))
                         .foregroundStyle(CarbonTheme.onSurfaceVariant)
 
                     Spacer(minLength: 2)
 
                     HStack {
-                        Text(String(format: "睡眠呼吸 %.1f", snap.spo2Respiration.sleepRespiration))
+                        Text(tr(String(format: "睡眠呼吸 %.1f", snap.spo2Respiration.sleepRespiration), String(format: "Sleep Resp %.1f", snap.spo2Respiration.sleepRespiration)))
                             .font(.system(size: 11, weight: .semibold, design: .monospaced))
                             .foregroundStyle(CarbonTheme.onSurface)
                         Spacer()
-                        Text("次/分")
+                        Text(tr("次/分", "brpm"))
                             .font(.system(size: 10))
                             .foregroundStyle(CarbonTheme.onSurfaceVariant)
                     }
@@ -856,7 +868,7 @@ struct MyDayView: View {
                     onNavigate(.metricHistory(.hydration))
                 } label: {
                     VStack(alignment: .leading, spacing: 6) {
-                        tileHeader(title: "饮水补充", symbol: "drop.fill", tint: CarbonTheme.primary)
+                        tileHeader(title: tr("饮水补充", "Hydration"), symbol: "drop.fill", tint: CarbonTheme.primary)
 
                         HStack(alignment: .firstTextBaseline, spacing: 3) {
                             Text("\(snap.hydration.intakeML)")
@@ -925,12 +937,12 @@ struct MyDayView: View {
                     Image(systemName: "star.fill")
                         .font(.system(size: 12, weight: .bold))
                         .foregroundStyle(CarbonTheme.primary)
-                    Text("身体与体能核心")
+                    Text(tr("身体与体能核心", "Body & Conditioning"))
                         .font(CarbonTheme.Typography.titleMd)
                         .foregroundStyle(CarbonTheme.onSurface)
                 }
                 Spacer()
-                Text("重点关注 · 点击看年度趋势")
+                Text(tr("重点关注 · 点击看年度趋势", "Key Metrics · Annual Trends"))
                     .font(CarbonTheme.Typography.bodySm)
                     .foregroundStyle(CarbonTheme.primary)
             }
@@ -943,7 +955,7 @@ struct MyDayView: View {
                         onNavigate(.metricHistory(.weight))
                     } label: {
                         VStack(alignment: .leading, spacing: CarbonTheme.Spacing.sm) {
-                            tileHeader(title: "体重", symbol: "scalemass.fill", tint: CarbonTheme.primary)
+                            tileHeader(title: tr("体重", "Weight"), symbol: "scalemass.fill", tint: CarbonTheme.primary)
 
                             VStack(alignment: .leading, spacing: 2) {
                                 Text(snap.bodyComposition.weightValueText)
@@ -962,7 +974,7 @@ struct MyDayView: View {
                                         .font(CarbonTheme.Typography.monoSm)
                                         .monospacedDigit()
                                         .foregroundStyle(CarbonTheme.secondary)
-                                    Text("变化")
+                                    Text(tr("变化", "Change"))
                                         .font(.system(size: 10))
                                         .foregroundStyle(CarbonTheme.onSurfaceVariant)
                                 }
@@ -985,7 +997,7 @@ struct MyDayView: View {
                     Spacer(minLength: 2)
 
                     HStack {
-                        Text(snap.bodyComposition.updatedDateText)
+                        Text(tl(snap.bodyComposition.updatedDateText))
                             .font(.system(size: 10))
                             .foregroundStyle(CarbonTheme.onSurfaceVariant)
                             .lineLimit(1)
@@ -997,7 +1009,7 @@ struct MyDayView: View {
                             HStack(spacing: 3) {
                                 Image(systemName: "plus")
                                     .font(.system(size: 9.5, weight: .heavy))
-                                Text("记体重")
+                                Text(tr("记体重", "Log"))
                                     .font(.system(size: 11, weight: .bold))
                             }
                             .foregroundStyle(CarbonTheme.onPrimary)
@@ -1017,7 +1029,7 @@ struct MyDayView: View {
                     onNavigate(.metricHistory(.fitnessAge))
                 } label: {
                     VStack(alignment: .leading, spacing: CarbonTheme.Spacing.sm) {
-                        tileHeader(title: "身体年龄", symbol: "figure.cooldown", tint: CarbonTheme.secondary)
+                        tileHeader(title: tr("身体年龄", "Fitness Age"), symbol: "figure.cooldown", tint: CarbonTheme.secondary)
 
                         VStack(alignment: .leading, spacing: 2) {
                             HStack(alignment: .firstTextBaseline, spacing: 3) {
@@ -1026,11 +1038,11 @@ struct MyDayView: View {
                                     .monospacedDigit()
                                     .contentTransition(.numericText())
                                     .foregroundStyle(CarbonTheme.secondary)
-                                Text("岁")
+                                Text(tr("岁", "yrs"))
                                     .font(.system(size: 11))
                                     .foregroundStyle(CarbonTheme.onSurfaceVariant)
                             }
-                            Text("生理体能年龄")
+                            Text(tr("生理体能年龄", "Physiological Age"))
                                 .font(.system(size: 11))
                                 .foregroundStyle(CarbonTheme.onSurfaceVariant)
                         }
@@ -1041,7 +1053,7 @@ struct MyDayView: View {
                                     .font(CarbonTheme.Typography.monoSm)
                                     .monospacedDigit()
                                     .foregroundStyle(CarbonTheme.onSurface)
-                                Text("您的年龄")
+                                Text(tr("您的年龄", "Actual"))
                                     .font(.system(size: 10))
                                     .foregroundStyle(CarbonTheme.onSurfaceVariant)
                             }
@@ -1051,7 +1063,7 @@ struct MyDayView: View {
                                     .font(CarbonTheme.Typography.monoSm)
                                     .monospacedDigit()
                                     .foregroundStyle(CarbonTheme.primary)
-                                Text("目标")
+                                Text(tr("目标", "Goal"))
                                     .font(.system(size: 10))
                                     .foregroundStyle(CarbonTheme.onSurfaceVariant)
                             }
@@ -1059,7 +1071,7 @@ struct MyDayView: View {
 
                         Spacer(minLength: 2)
 
-                        Text(snap.fitnessAgeDetail.updatedDateText)
+                        Text(tl(snap.fitnessAgeDetail.updatedDateText))
                             .font(.system(size: 10))
                             .foregroundStyle(CarbonTheme.onSurfaceVariant)
                     }
@@ -1214,9 +1226,12 @@ struct QuickWeightEntrySheet: View {
         guard let ref = referenceWeightKg, ref > 20 else { return nil }
         let diff = ((weightKg - ref) * 10).rounded() / 10.0
         if abs(diff) < 0.05 {
-            return "与上次持平"
+            return tr("与上次持平", "Same as last")
         }
-        return String(format: "较上次 %@%.1f kg", diff > 0 ? "+" : "", diff)
+        return tr(
+            String(format: "较上次 %@%.1f kg", diff > 0 ? "+" : "", diff),
+            String(format: "%@%.1f kg vs last", diff > 0 ? "+" : "", diff)
+        )
     }
 
     private var estimatedBMIText: String? {
@@ -1225,7 +1240,10 @@ struct QuickWeightEntrySheet: View {
         else { return nil }
         let heightSq = refW / refBMI
         guard heightSq > 1.0 else { return nil }
-        return String(format: "预估 BMI %.1f", weightKg / heightSq)
+        return tr(
+            String(format: "预估 BMI %.1f", weightKg / heightSq),
+            String(format: "Est. BMI %.1f", weightKg / heightSq)
+        )
     }
 
     var body: some View {
@@ -1264,7 +1282,7 @@ struct QuickWeightEntrySheet: View {
                 HStack(spacing: 6) {
                     Spacer(minLength: 0)
 
-                    Picker("整数公斤", selection: $intKg) {
+                    Picker(tr("整数公斤", "Kilograms"), selection: $intKg) {
                         ForEach(25...220, id: \.self) { kg in
                             Text("\(kg)")
                                 .font(.system(size: 23, weight: .semibold, design: .rounded))
@@ -1283,7 +1301,7 @@ struct QuickWeightEntrySheet: View {
                         .foregroundStyle(CarbonTheme.primary)
                         .offset(y: -1)
 
-                    Picker("小数公斤", selection: $decTenth) {
+                    Picker(tr("小数公斤", "Tenths"), selection: $decTenth) {
                         ForEach(0...9, id: \.self) { tenth in
                             Text("\(tenth)")
                                 .font(.system(size: 23, weight: .semibold, design: .rounded))
@@ -1324,7 +1342,7 @@ struct QuickWeightEntrySheet: View {
                         CarbonHaptics.selection()
                         applyWeight(initialWeightKg, animated: true)
                     } label: {
-                        Text("重置")
+                        Text(tr("重置", "Reset"))
                             .font(.system(size: 12, weight: .semibold))
                             .foregroundStyle(CarbonTheme.onSurfaceVariant)
                             .frame(maxWidth: .infinity)
@@ -1345,7 +1363,7 @@ struct QuickWeightEntrySheet: View {
                     HStack(spacing: 6) {
                         Image(systemName: "checkmark.circle.fill")
                             .font(.system(size: 16, weight: .bold))
-                        Text("保存并同步至佳明中国")
+                        Text(tr("保存并同步至\(store.activeGarminRegion.displayName)", "Save & Sync to \(store.activeGarminRegion.displayName)"))
                             .font(CarbonTheme.Typography.labelLg)
                     }
                     .foregroundStyle(CarbonTheme.onPrimary)
@@ -1359,11 +1377,11 @@ struct QuickWeightEntrySheet: View {
             .padding(.bottom, 12)
             .frame(maxHeight: .infinity, alignment: .top)
             .background(CarbonTheme.surface.ignoresSafeArea())
-            .navigationTitle("记录今日体重")
+            .navigationTitle(tr("记录今日体重", "Log Weight"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
-                    Button("取消") { dismiss() }
+                    Button(tr("取消", "Cancel")) { dismiss() }
                         .foregroundStyle(CarbonTheme.primary)
                 }
             }

@@ -226,7 +226,7 @@ struct ActivityKilometerMarker: Codable, Equatable, Identifiable, Sendable {
     var longitude: Double
 }
 
-struct ActivityWeatherInfo: Codable, Equatable, Sendable {
+nonisolated struct ActivityWeatherInfo: Codable, Equatable, Sendable {
     var temperatureCelsius: Int
     var apparentCelsius: Int
     var humidityPct: Int
@@ -235,7 +235,10 @@ struct ActivityWeatherInfo: Codable, Equatable, Sendable {
     var sfSymbol: String
 
     var summaryLine: String {
-        "\(conditionText) \(temperatureCelsius)°C (体感 \(apparentCelsius)°C) · 湿度 \(humidityPct)% · 风 \(windSpeedKmh) km/h"
+        tr(
+            "\(conditionText) \(temperatureCelsius)°C (体感 \(apparentCelsius)°C) · 湿度 \(humidityPct)% · 风 \(windSpeedKmh) km/h",
+            "\(CarbonTelemetryTranslator.localize(conditionText)) \(temperatureCelsius)°C (Feels \(apparentCelsius)°C) · Hum \(humidityPct)% · Wind \(windSpeedKmh) km/h"
+        )
     }
 }
 
@@ -248,6 +251,16 @@ enum ActivityOverlayChannelKind: String, CaseIterable, Codable, Identifiable, Se
 
     var id: String { rawValue }
 
+    var displayTitle: String {
+        switch self {
+        case .power: tr("功率", "Power")
+        case .pace: tr("速度", "Speed")
+        case .elevation: tr("海拔", "Elev")
+        case .cadence: tr("步频", "Cadence")
+        case .gct: tr("触地", "GCT")
+        }
+    }
+
     var unitSuffix: String {
         switch self {
         case .power: "W"
@@ -259,7 +272,7 @@ enum ActivityOverlayChannelKind: String, CaseIterable, Codable, Identifiable, Se
     }
 }
 
-enum MuscleGroupKind: String, CaseIterable, Codable, Identifiable, Sendable {
+nonisolated enum MuscleGroupKind: String, CaseIterable, Codable, Identifiable, Sendable {
     case chest
     case shoulders
     case back
@@ -275,16 +288,16 @@ enum MuscleGroupKind: String, CaseIterable, Codable, Identifiable, Sendable {
 
     var chineseName: String {
         switch self {
-        case .chest: "胸大肌"
-        case .shoulders: "三角肌"
-        case .back: "背阔与上背"
-        case .biceps: "肱二头肌"
-        case .triceps: "肱三头肌"
-        case .core: "腹肌核心"
-        case .glutes: "臀大肌"
-        case .quads: "股四头肌"
-        case .hamstrings: "腘绳肌"
-        case .calves: "小腿三头肌"
+        case .chest: tr("胸大肌", "Chest")
+        case .shoulders: tr("三角肌", "Shoulders")
+        case .back: tr("背阔与上背", "Back & Lats")
+        case .biceps: tr("肱二头肌", "Biceps")
+        case .triceps: tr("肱三头肌", "Triceps")
+        case .core: tr("腹肌核心", "Core & Abs")
+        case .glutes: tr("臀大肌", "Glutes")
+        case .quads: tr("股四头肌", "Quads")
+        case .hamstrings: tr("腘绳肌", "Hamstrings")
+        case .calves: tr("小腿三头肌", "Calves")
         }
     }
 
@@ -296,7 +309,7 @@ enum MuscleGroupKind: String, CaseIterable, Codable, Identifiable, Sendable {
     }
 }
 
-struct MuscleActivationItem: Codable, Equatable, Identifiable, Sendable {
+nonisolated struct MuscleActivationItem: Codable, Equatable, Identifiable, Sendable {
     var id: String { group.rawValue }
     var group: MuscleGroupKind
     var intensity: Double                   // 0.0...1.0 (1.0 = primary, 0.45 = secondary)
@@ -394,7 +407,7 @@ struct GarminGearItem: Codable, Equatable, Identifiable, Sendable {
 
     var remainingKmText: String {
         let rem = max(0, maxDistanceKm - totalDistanceKm)
-        return String(format: "剩余 %.0f km", rem)
+        return tr(String(format: "剩余 %.0f km", rem), String(format: "%.0f km left", rem))
     }
 }
 
@@ -407,6 +420,17 @@ nonisolated enum PersonalRecordCategory: String, CaseIterable, Codable, Hashable
     case strength = "力量训练"
 
     var id: String { rawValue }
+
+    var displayTitle: String {
+        switch self {
+        case .all: tr("全部", "All")
+        case .steps: tr("步数", "Steps")
+        case .running: tr("跑步", "Running")
+        case .cycling: tr("骑行", "Cycling")
+        case .swimming: tr("泳池游泳", "Swimming")
+        case .strength: tr("力量训练", "Strength")
+        }
+    }
 
     var sfSymbol: String {
         switch self {
@@ -502,9 +526,15 @@ struct GarminUserLevelTelemetry: Codable, Equatable, Sendable {
 
     var progressSummaryText: String {
         if isMaxLevel {
-            return "\(GarminFormatter.groupedInteger(totalPoints)) 积分 · 已达最高传奇等级 Lv.10"
+            return tr(
+                "\(GarminFormatter.groupedInteger(totalPoints)) 积分 · 已达最高传奇等级 Lv.10",
+                "\(GarminFormatter.groupedInteger(totalPoints)) pts · Max Legend Lv.10"
+            )
         }
-        return "\(GarminFormatter.groupedInteger(totalPoints)) / \(GarminFormatter.groupedInteger(nextTierPoints)) 积分 · 距 Lv.\(min(10, level + 1)) 还差 \(GarminFormatter.groupedInteger(pointsToNextLevel)) 分"
+        return tr(
+            "\(GarminFormatter.groupedInteger(totalPoints)) / \(GarminFormatter.groupedInteger(nextTierPoints)) 积分 · 距 Lv.\(min(10, level + 1)) 还差 \(GarminFormatter.groupedInteger(pointsToNextLevel)) 分",
+            "\(GarminFormatter.groupedInteger(totalPoints)) / \(GarminFormatter.groupedInteger(nextTierPoints)) pts · \(GarminFormatter.groupedInteger(pointsToNextLevel)) pts to Lv.\(min(10, level + 1))"
+        )
     }
 
     /// Official Garmin Connect 10-level cumulative badge point thresholds:
@@ -606,7 +636,7 @@ struct StructuredWorkoutItem: Codable, Equatable, Identifiable, Sendable {
 }
 
 struct IntervalWorkoutDraft: Equatable, Sendable {
-    var name: String = "碳板间歇课表 · 800m×6"
+    var name: String = tr("碳板间歇课表 · 800m×6", "Carbon Intervals · 800m×6")
     var warmupMinutes: Int = 10
     var repeatCount: Int = 6
     var intervalDistanceMeters: Int = 800

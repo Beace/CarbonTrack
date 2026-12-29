@@ -217,6 +217,9 @@ struct CarbonTopHeader: View {
     let isLiveSynced: Bool
     let isSyncing: Bool
     let deviceLabel: String
+    var languageMode: CarbonLanguageMode = .system
+    var resolvedLanguage: CarbonLanguage = .zhHans
+    var onSelectLanguageMode: ((CarbonLanguageMode) -> Void)? = nil
     let onTapAccount: () -> Void
     let onTapDevice: () -> Void
 
@@ -268,6 +271,25 @@ struct CarbonTopHeader: View {
                 }
             }
             .buttonStyle(CarbonPressableStyle(pressedScale: 0.96))
+            .contextMenu {
+                if let onSelectLanguageMode {
+                    Section(tr("显示语言 / Language", "Language / 显示语言")) {
+                        ForEach(CarbonLanguageMode.allCases) { mode in
+                            Button {
+                                onSelectLanguageMode(mode)
+                            } label: {
+                                Label(
+                                    mode.pillTitle(resolved: resolvedLanguage),
+                                    systemImage: languageMode == mode ? "checkmark.circle.fill" : "globe"
+                                )
+                            }
+                        }
+                    }
+                }
+                Button(action: onTapAccount) {
+                    Label(tr("账号与佳明同步...", "Account & Garmin Sync..."), systemImage: "person.crop.circle")
+                }
+            }
 
             Spacer(minLength: 4)
 
@@ -326,7 +348,7 @@ struct CarbonDetailHeader<Trailing: View>: View {
                     .background(CarbonTheme.surfaceContainerHigh, in: Circle())
             }
             .buttonStyle(CarbonPressableStyle(pressedScale: 0.92))
-            .accessibilityLabel("返回")
+            .accessibilityLabel(tr("返回", "Back"))
 
             VStack(alignment: .leading, spacing: 2) {
                 Text(title)
@@ -363,7 +385,7 @@ struct CarbonStatusBadge: View {
     var foreground: Color = CarbonTheme.onSecondaryContainer
 
     var body: some View {
-        Text(text)
+        Text(CarbonTelemetryTranslator.localize(text))
             .font(CarbonTheme.Typography.labelSm)
             .monospacedDigit()
             .foregroundStyle(foreground)
@@ -385,10 +407,10 @@ enum CarbonTab: String, CaseIterable, Identifiable, Sendable {
 
     var title: String {
         switch self {
-        case .today: "今日"
-        case .activities: "运动"
-        case .trends: "趋势"
-        case .hub: "训练"
+        case .today: tr("今日", "My Day")
+        case .activities: tr("运动", "Activities")
+        case .trends: tr("趋势", "Trends")
+        case .hub: tr("训练", "Training")
         }
     }
 
@@ -568,7 +590,7 @@ struct CarbonSideRail: View {
             }
             .buttonStyle(CarbonPressableStyle(pressedScale: 0.92))
             .padding(.bottom, 12)
-            .accessibilityLabel("同步与设置")
+            .accessibilityLabel(tr("同步与设置", "Account & Preferences"))
         }
         .padding(.horizontal, 6)
         .frame(width: 78)
@@ -853,6 +875,20 @@ private struct DucatiGaugeTipDotShape: Shape {
 
 // MARK: - Progressive-Reveal + Left Y-Axis + Bottom X-Axis + 1:1 Haptic Scrubbing Telemetry Chart
 
+struct HorizontalRevealClipShape: Shape {
+    var progress: CGFloat
+
+    var animatableData: CGFloat {
+        get { progress }
+        set { progress = newValue }
+    }
+
+    func path(in rect: CGRect) -> Path {
+        let clamped = min(1.0, max(0.0, progress))
+        return Path(CGRect(x: rect.minX, y: rect.minY, width: rect.width * clamped, height: rect.height))
+    }
+}
+
 struct TelemetryCurveCanvas: View {
     struct Series: Sendable {
         let values: [Double]
@@ -870,11 +906,33 @@ struct TelemetryCurveCanvas: View {
     var highlightBandRange: ClosedRange<Double>? = nil
     var highlightBandColor: Color = CarbonTheme.secondary
     var enableScrubbing: Bool = false
+    var animateInitialReveal: Bool = true
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var revealProgress: CGFloat = 0
+    @State private var revealProgress: CGFloat
     @State private var scrubFraction: CGFloat? = nil
     @State private var lastHapticIndex: Int? = nil
+
+    init(
+        series: [Series],
+        showHorizontalGrid: Bool = true,
+        showAxes: Bool = true,
+        xAxisLabels: [String] = [],
+        highlightBandRange: ClosedRange<Double>? = nil,
+        highlightBandColor: Color = CarbonTheme.secondary,
+        enableScrubbing: Bool = false,
+        animateInitialReveal: Bool = true
+    ) {
+        self.series = series
+        self.showHorizontalGrid = showHorizontalGrid
+        self.showAxes = showAxes
+        self.xAxisLabels = xAxisLabels
+        self.highlightBandRange = highlightBandRange
+        self.highlightBandColor = highlightBandColor
+        self.enableScrubbing = enableScrubbing
+        self.animateInitialReveal = animateInitialReveal
+        self._revealProgress = State(initialValue: animateInitialReveal ? 0.0 : 1.0)
+    }
 
     var body: some View {
         let primaryValues = series.first?.values ?? []
@@ -899,9 +957,12 @@ struct TelemetryCurveCanvas: View {
                 Canvas { context, size in
                     let plotW = max(1, size.width - padLeft - padRight)
                     let plotH = max(1, size.height - padTop - padBottom)
+                    let isExpanded = size.width >= 520 || size.height >= 195
+                    let vSegments = isExpanded ? 8 : 4
+                    let axisFontSize: CGFloat = isExpanded ? 10.5 : 9.5
 
-                    for idx in 1...3 {
-                        let x = padLeft + plotW * CGFloat(idx) / 4.0
+                    for idx in 1..<vSegments {
+                        let x = padLeft + plotW * CGFloat(idx) / CGFloat(vSegments)
                         var vLine = Path()
                         vLine.move(to: CGPoint(x: x, y: padTop))
                         vLine.addLine(to: CGPoint(x: x, y: padTop + plotH))
@@ -912,11 +973,19 @@ struct TelemetryCurveCanvas: View {
                         )
                     }
 
-                    let yTicks: [(CGFloat, Double)] = [
-                        (0.0, pMax),
-                        (0.5, pMid),
-                        (1.0, pMin),
-                    ]
+                    let yTicks: [(CGFloat, Double)] = isExpanded
+                        ? [
+                            (0.0, pMax),
+                            (0.25, pMin + (pMax - pMin) * 0.75),
+                            (0.5, pMid),
+                            (0.75, pMin + (pMax - pMin) * 0.25),
+                            (1.0, pMin),
+                        ]
+                        : [
+                            (0.0, pMax),
+                            (0.5, pMid),
+                            (1.0, pMin),
+                        ]
                     for (normFromTop, val) in yTicks {
                         let y = padTop + plotH * normFromTop
                         if showHorizontalGrid || showAxes {
@@ -933,7 +1002,7 @@ struct TelemetryCurveCanvas: View {
                             let labelStr = "\(Int(val.rounded()))"
                             context.draw(
                                 Text(labelStr)
-                                    .font(.system(size: 9.5, weight: .semibold, design: .monospaced))
+                                    .font(.system(size: axisFontSize, weight: .semibold, design: .monospaced))
                                     .foregroundStyle(CarbonTheme.onSurfaceVariant),
                                 at: CGPoint(x: padLeft - 6, y: y),
                                 anchor: .trailing
@@ -949,7 +1018,7 @@ struct TelemetryCurveCanvas: View {
                             let anchor: UnitPoint = idx == 0 ? .leading : (idx == count - 1 ? .trailing : .center)
                             context.draw(
                                 Text(label)
-                                    .font(.system(size: 9.5, weight: .medium, design: .monospaced))
+                                    .font(.system(size: axisFontSize, weight: .medium, design: .monospaced))
                                     .foregroundStyle(CarbonTheme.onSurfaceVariant),
                                 at: CGPoint(x: x, y: size.height - 9),
                                 anchor: anchor
@@ -1022,10 +1091,7 @@ struct TelemetryCurveCanvas: View {
                         context.stroke(line, with: .color(item.color), style: strokeStyle)
                     }
                 }
-                .mask(alignment: .leading) {
-                    Rectangle()
-                        .scaleEffect(x: revealProgress, y: 1.0, anchor: .leading)
-                }
+                .clipShape(HorizontalRevealClipShape(progress: revealProgress))
 
                 // Layer 3: Active 1:1 Finger Scrubbing Crosshair & Halo Dots
                 if let scrub = scrubFraction {
@@ -1130,7 +1196,8 @@ struct TelemetryCurveCanvas: View {
                 .strokeBorder(scrubFraction != nil ? CarbonTheme.primary.opacity(0.6) : CarbonTheme.outlineVariant, lineWidth: 1)
         }
         .task {
-            if reduceMotion {
+            guard revealProgress < 1.0 else { return }
+            if reduceMotion || !animateInitialReveal {
                 revealProgress = 1.0
                 return
             }

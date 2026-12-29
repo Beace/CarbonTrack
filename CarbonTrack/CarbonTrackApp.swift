@@ -2,6 +2,7 @@ import SwiftUI
 
 @main
 struct CarbonTrackApp: App {
+    @UIApplicationDelegateAdaptor(CarbonAppDelegate.self) private var appDelegate
     @Environment(\.scenePhase) private var scenePhase
     @State private var store = CarbonTrackStore()
 

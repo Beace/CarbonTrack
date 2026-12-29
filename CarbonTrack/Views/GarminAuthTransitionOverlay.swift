@@ -33,7 +33,7 @@ nonisolated enum GarminAuthOverlayPhase: Equatable, Sendable {
         case let .authorizing(endpoint, _):
             endpoint
         case .authorizedSyncing, .completed:
-            "授权成功"
+            tr("授权成功", "Authorized")
         }
     }
 
@@ -44,7 +44,7 @@ nonisolated enum GarminAuthOverlayPhase: Equatable, Sendable {
         case let .authorizing(_, subtitle):
             subtitle
         case .authorizedSyncing:
-            "正在同步你的全部数据"
+            tr("正在同步你的全部数据", "Syncing all your telemetry")
         case let .completed(summary):
             summary
         }
@@ -56,12 +56,14 @@ nonisolated struct GarminAuthTelemetryChip: Identifiable, Equatable, Sendable {
     let sfSymbol: String
     let label: String
 
-    static let defaultChips: [GarminAuthTelemetryChip] = [
-        GarminAuthTelemetryChip(id: "battery", sfSymbol: "bolt.fill", label: "身体电量"),
-        GarminAuthTelemetryChip(id: "hrv", sfSymbol: "moon.zzz.fill", label: "睡眠 HRV"),
-        GarminAuthTelemetryChip(id: "hr", sfSymbol: "heart.fill", label: "心率压力"),
-        GarminAuthTelemetryChip(id: "workout", sfSymbol: "figure.run", label: "训练记录"),
-    ]
+    static var defaultChips: [GarminAuthTelemetryChip] {
+        [
+            GarminAuthTelemetryChip(id: "battery", sfSymbol: "bolt.fill", label: tr("身体电量", "Body Battery")),
+            GarminAuthTelemetryChip(id: "hrv", sfSymbol: "moon.zzz.fill", label: tr("睡眠 HRV", "Sleep HRV")),
+            GarminAuthTelemetryChip(id: "hr", sfSymbol: "heart.fill", label: tr("心率压力", "HR & Stress")),
+            GarminAuthTelemetryChip(id: "workout", sfSymbol: "figure.run", label: tr("训练记录", "Activities")),
+        ]
+    }
 }
 
 // MARK: - Full-Sheet Smoked Obsidian Authorization -> Success HUD Overlay
@@ -397,7 +399,7 @@ struct GarminAuthTransitionOverlay: View {
                         Image(systemName: "key.horizontal.fill")
                             .font(.system(size: 10.5, weight: .semibold))
                             .foregroundStyle(ducatiRed)
-                        Text("TLS 安全通道 · 令牌加密存入 iOS 钥匙串")
+                        Text(tr("TLS 安全通道 · 令牌加密存入 iOS 钥匙串", "TLS Secure · Encrypted in iOS Keychain"))
                             .font(.system(size: 11.5, weight: .medium))
                             .foregroundStyle(Color.white.opacity(0.56))
                     }

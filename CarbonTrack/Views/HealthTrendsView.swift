@@ -13,6 +13,14 @@ struct HealthTrendsView: View {
 
         var id: String { rawValue }
 
+        var pillTitle: String {
+            switch self {
+            case .sevenDays: tr("7天全局趋势", "7D Trends")
+            case .fourWeeks: tr("4周全局趋势", "4W Trends")
+            case .threeMonths: tr("3个月全局趋势", "3M Trends")
+            }
+        }
+
         var metricRange: MetricTimeRange {
             switch self {
             case .sevenDays: .sevenDays
@@ -27,6 +35,13 @@ struct HealthTrendsView: View {
         case lastNightSequence = "昨晚5分"
 
         var id: String { rawValue }
+
+        var title: String {
+            switch self {
+            case .multiDayBaseline: tr("多日基线", "7D Baseline")
+            case .lastNightSequence: tr("昨晚5分", "Last Night")
+            }
+        }
     }
 
     private enum VolumeMetricMode: String, CaseIterable, Identifiable {
@@ -35,6 +50,14 @@ struct HealthTrendsView: View {
         case intensity = "强度分钟"
 
         var id: String { rawValue }
+
+        var title: String {
+            switch self {
+            case .runKm: tr("周跑量", "Distance")
+            case .duration: tr("训练时长", "Duration")
+            case .intensity: tr("强度分钟", "Intensity")
+            }
+        }
     }
 
     @Environment(\.carbonAdaptiveLayout) private var layout
@@ -137,7 +160,7 @@ struct HealthTrendsView: View {
                         Image(systemName: "scalemass.fill")
                             .font(.system(size: 13))
                             .foregroundStyle(CarbonTheme.primary)
-                        Text("体重趋势")
+                        Text(tr("体重趋势", "Weight Trend"))
                             .font(CarbonTheme.Typography.labelLg)
                             .foregroundStyle(CarbonTheme.onSurface)
                         Spacer()
@@ -149,7 +172,7 @@ struct HealthTrendsView: View {
                         .font(CarbonTheme.Typography.monoTitleMd)
                         .monospacedDigit()
                         .foregroundStyle(CarbonTheme.onSurface)
-                    Text("区间 \(weightTrend?.extraValue ?? snap.bodyComposition.deltaText) · BMI \(snap.bodyComposition.bmiValueText)")
+                    Text(tr("区间 \(weightTrend?.extraValue ?? snap.bodyComposition.deltaText) · BMI \(snap.bodyComposition.bmiValueText)", "Δ \(tl(weightTrend?.extraValue ?? snap.bodyComposition.deltaText)) · BMI \(snap.bodyComposition.bmiValueText)"))
                         .font(.system(size: 11, design: .monospaced))
                         .foregroundStyle(CarbonTheme.secondary)
                         .lineLimit(1)
@@ -167,7 +190,7 @@ struct HealthTrendsView: View {
                         Image(systemName: "figure.cooldown")
                             .font(.system(size: 13))
                             .foregroundStyle(CarbonTheme.secondary)
-                        Text("身体年龄")
+                        Text(tr("身体年龄", "Fitness Age"))
                             .font(CarbonTheme.Typography.labelLg)
                             .foregroundStyle(CarbonTheme.onSurface)
                         Spacer()
@@ -180,11 +203,11 @@ struct HealthTrendsView: View {
                             .font(CarbonTheme.Typography.monoTitleMd)
                             .monospacedDigit()
                             .foregroundStyle(CarbonTheme.secondary)
-                        Text("岁")
+                        Text(tr("岁", "yrs"))
                             .font(.system(size: 11))
                             .foregroundStyle(CarbonTheme.onSurfaceVariant)
                     }
-                    Text("目标 \(snap.fitnessAgeDetail.achievableAgeText)岁 · 变化 \(ageTrend?.extraValue ?? "0.0 岁")")
+                    Text(tr("目标 \(snap.fitnessAgeDetail.achievableAgeText)岁 · 变化 \(ageTrend?.extraValue ?? "0.0 岁")", "Goal \(snap.fitnessAgeDetail.achievableAgeText)y · Δ \(tl(ageTrend?.extraValue ?? "0.0 yrs"))"))
                         .font(.system(size: 11, design: .monospaced))
                         .foregroundStyle(CarbonTheme.onSurfaceVariant)
                         .lineLimit(1)
@@ -209,7 +232,7 @@ struct HealthTrendsView: View {
                         selectedWindow = win
                     }
                 } label: {
-                    Text("\(win.rawValue)全局趋势")
+                    Text(win.pillTitle)
                         .font(CarbonTheme.Typography.labelSm)
                         .foregroundStyle(active ? CarbonTheme.onPrimary : CarbonTheme.onSurfaceVariant)
                         .frame(maxWidth: .infinity)
@@ -247,7 +270,7 @@ struct HealthTrendsView: View {
             pt.restingHR ?? rhrByDate[pt.id]
         }
         let multiDayXLabels: [String] = {
-            guard hrvPoints.count >= 2 else { return ["起始", "今日"] }
+            guard hrvPoints.count >= 2 else { return [tr("起始", "Start"), tr("今日", "Today")] }
             let count = min(5, hrvPoints.count)
             let step = Double(hrvPoints.count - 1) / Double(max(1, count - 1))
             return (0..<count).map { i in
@@ -255,14 +278,111 @@ struct HealthTrendsView: View {
             }
         }()
 
+        let rhrFallback = multiDayRHRValues.count >= 2
+            ? multiDayRHRValues
+            : [Double(snap.heartRate.sevenDayRestingAvgBPM), Double(snap.heartRate.restingBPM)]
+        let lastNightSeries = snap.hrv.series.count >= 2 ? snap.hrv.series : [38, 41, 39, 43, 40]
+
         return VStack(alignment: .leading, spacing: CarbonTheme.Spacing.md) {
-            HStack {
+            HStack(alignment: .top, spacing: 8) {
                 VStack(alignment: .leading, spacing: 2) {
-                    Text("恢复基线：HRV × 静息心率")
+                    Text(tr("恢复基线：HRV × 静息心率", "Recovery Baseline: HRV × RHR"))
                         .font(CarbonTheme.Typography.titleMd)
                         .foregroundStyle(CarbonTheme.onSurface)
-                    Text("\(snap.hrv.baselineText) · 7日静息均 \(snap.heartRate.sevenDayRestingAvgBPM) bpm")
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.85)
+                    Text(tr("\(snap.hrv.baselineText) · 7日静息均 \(snap.heartRate.sevenDayRestingAvgBPM) bpm", "\(tl(snap.hrv.baselineText)) · 7D RHR \(snap.heartRate.sevenDayRestingAvgBPM) bpm"))
                         .font(.system(size: 11, design: .monospaced))
+                        .foregroundStyle(CarbonTheme.onSurfaceVariant)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.85)
+                }
+                .layoutPriority(1)
+                Spacer(minLength: 4)
+                HStack(spacing: 6) {
+                    CarbonStatusBadge(text: snap.hrv.statusLabel)
+                    TelemetryChartExpandButton(accessibilityTitle: tr("横屏查看恢复基线曲线", "Expand HRV × RHR Baseline")) {
+                        var presets: [TelemetryLandscapeChartSpec.SeriesPreset] = []
+                        if multiDayHRVValues.count >= 2 {
+                            presets.append(
+                                .init(
+                                    id: HRVDisplayMode.multiDayBaseline.rawValue,
+                                    chipTitle: HRVDisplayMode.multiDayBaseline.title,
+                                    summaryBadge: "\(snap.hrv.lastNightAvgMs) ms · \(tl(snap.hrv.statusLabel))",
+                                    series: [
+                                        .init(
+                                            values: multiDayHRVValues,
+                                            color: CarbonTheme.secondary,
+                                            lineWidth: 2.5,
+                                            unitSuffix: "ms",
+                                            showAreaFill: true
+                                        ),
+                                        .init(
+                                            values: rhrFallback,
+                                            color: CarbonTheme.hr,
+                                            lineWidth: 2.0,
+                                            isDashed: true,
+                                            unitSuffix: "bpm"
+                                        ),
+                                    ],
+                                    xAxisLabels: multiDayXLabels,
+                                    highlightBandRange: 0.24...0.74,
+                                    highlightBandColor: CarbonTheme.secondary,
+                                    legends: [
+                                        .init(tr("● 夜间 HRV 均值 (ms)", "● Overnight HRV Avg (ms)"), color: CarbonTheme.secondary),
+                                        .init(tr("- - 静息心率对照 (bpm)", "- - Resting HR (bpm)"), color: CarbonTheme.hr),
+                                    ]
+                                )
+                            )
+                        }
+                        presets.append(
+                            .init(
+                                id: HRVDisplayMode.lastNightSequence.rawValue,
+                                chipTitle: HRVDisplayMode.lastNightSequence.title,
+                                summaryBadge: tr("昨晚均 \(snap.hrv.lastNightAvgMs) ms", "Last Night \(snap.hrv.lastNightAvgMs) ms"),
+                                series: [
+                                    .init(
+                                        values: lastNightSeries,
+                                        color: CarbonTheme.secondary,
+                                        lineWidth: 2.5,
+                                        unitSuffix: "ms",
+                                        showAreaFill: true
+                                    ),
+                                ],
+                                xAxisLabels: snap.hrv.xAxisLabels,
+                                highlightBandRange: 0.25...0.75,
+                                highlightBandColor: CarbonTheme.secondary,
+                                legends: [.init(tr("● 昨晚夜间 HRV 序列 (ms)", "● Last Night HRV Series (ms)"), color: CarbonTheme.secondary)]
+                            )
+                        )
+                        store.presentLandscapeChart(
+                            TelemetryLandscapeChartSpec(
+                                id: "trends-hrv-rhr",
+                                title: tr("恢复基线：HRV × 静息心率", "Recovery Baseline: HRV × RHR"),
+                                subtitle: tl(snap.hrv.baselineText),
+                                sfSymbol: "waveform.path.ecg",
+                                accentColor: CarbonTheme.secondary,
+                                mode: .series(presets: presets, initialPresetID: hrvMode.rawValue),
+                                stats: [
+                                    .init(label: tr("昨晚均值", "Last Night"), value: "\(snap.hrv.lastNightAvgMs) ms", color: CarbonTheme.secondary),
+                                    .init(label: tr("7日静息均", "7D Avg RHR"), value: "\(snap.heartRate.sevenDayRestingAvgBPM) bpm", color: CarbonTheme.hr),
+                                    .init(label: tr("恢复状态", "Status"), value: tl(snap.hrv.statusLabel), color: CarbonTheme.onSurface),
+                                ]
+                            )
+                        )
+                    }
+                }
+            }
+
+            HStack(alignment: .center) {
+                HStack(alignment: .firstTextBaseline, spacing: 4) {
+                    Text("\(snap.hrv.lastNightAvgMs)")
+                        .font(CarbonTheme.Typography.displayLgMobile)
+                        .monospacedDigit()
+                        .contentTransition(.numericText())
+                        .foregroundStyle(CarbonTheme.secondary)
+                    Text(tr("ms 昨晚均值", "ms Last Night"))
+                        .font(CarbonTheme.Typography.bodySm)
                         .foregroundStyle(CarbonTheme.onSurfaceVariant)
                 }
                 Spacer()
@@ -275,7 +395,7 @@ struct HealthTrendsView: View {
                                 hrvMode = mode
                             }
                         } label: {
-                            Text(mode.rawValue)
+                            Text(mode.title)
                                 .font(.system(size: 10.5, weight: .semibold))
                                 .foregroundStyle(active ? CarbonTheme.onPrimary : CarbonTheme.onSurfaceVariant)
                                 .padding(.horizontal, 8)
@@ -285,21 +405,6 @@ struct HealthTrendsView: View {
                         .buttonStyle(.plain)
                     }
                 }
-            }
-
-            HStack(alignment: .firstTextBaseline) {
-                HStack(alignment: .firstTextBaseline, spacing: 4) {
-                    Text("\(snap.hrv.lastNightAvgMs)")
-                        .font(CarbonTheme.Typography.displayLgMobile)
-                        .monospacedDigit()
-                        .contentTransition(.numericText())
-                        .foregroundStyle(CarbonTheme.secondary)
-                    Text("ms 昨晚均值")
-                        .font(CarbonTheme.Typography.bodySm)
-                        .foregroundStyle(CarbonTheme.onSurfaceVariant)
-                }
-                Spacer()
-                CarbonStatusBadge(text: snap.hrv.statusLabel)
             }
 
             if hrvMode == .multiDayBaseline && multiDayHRVValues.count >= 2 {
@@ -313,7 +418,7 @@ struct HealthTrendsView: View {
                             showAreaFill: true
                         ),
                         .init(
-                            values: multiDayRHRValues.count >= 2 ? multiDayRHRValues : [Double(snap.heartRate.sevenDayRestingAvgBPM), Double(snap.heartRate.restingBPM)],
+                            values: rhrFallback,
                             color: CarbonTheme.hr,
                             lineWidth: 2.0,
                             isDashed: true,
@@ -329,11 +434,11 @@ struct HealthTrendsView: View {
                 .frame(height: 142)
 
                 HStack {
-                    Text("● 夜间 HRV 均值 (ms)")
+                    Text(tr("● 夜间 HRV 均值 (ms)", "● Overnight HRV Avg (ms)"))
                         .font(CarbonTheme.Typography.bodySm)
                         .foregroundStyle(CarbonTheme.secondary)
                     Spacer()
-                    Text("- - 静息心率对照 (bpm)")
+                    Text(tr("- - 静息心率对照 (bpm)", "- - Resting HR (bpm)"))
                         .font(CarbonTheme.Typography.bodySm)
                         .foregroundStyle(CarbonTheme.hr)
                 }
@@ -381,7 +486,7 @@ struct HealthTrendsView: View {
 
         return VStack(alignment: .leading, spacing: CarbonTheme.Spacing.md) {
             HStack {
-                Text("近 6 周运动量积累")
+                Text(tr("近 6 周运动量积累", "6-Week Training Volume"))
                     .font(CarbonTheme.Typography.titleMd)
                     .foregroundStyle(CarbonTheme.onSurface)
                 Spacer()
@@ -394,7 +499,7 @@ struct HealthTrendsView: View {
                                 volumeMode = m
                             }
                         } label: {
-                            Text(m.rawValue)
+                            Text(m.title)
                                 .font(.system(size: 10.5, weight: .semibold))
                                 .lineLimit(1)
                                 .fixedSize(horizontal: true, vertical: false)
@@ -412,15 +517,15 @@ struct HealthTrendsView: View {
                 HStack {
                     let headlineVal: String = switch volumeMode {
                     case .runKm: String(format: "%.1f km", activeBucket.runDistanceKm)
-                    case .duration: "\(activeBucket.totalDurationMinutes) 分钟"
-                    case .intensity: "\(activeBucket.intensityMinutes) / 150 分钟"
+                    case .duration: tr("\(activeBucket.totalDurationMinutes) 分钟", "\(activeBucket.totalDurationMinutes) min")
+                    case .intensity: tr("\(activeBucket.intensityMinutes) / 150 分钟", "\(activeBucket.intensityMinutes) / 150 min")
                     }
-                    Text("\(activeBucket.weekLabel) · \(headlineVal)")
+                    Text("\(tl(activeBucket.weekLabel)) · \(headlineVal)")
                         .font(CarbonTheme.Typography.monoTitleMd)
                         .monospacedDigit()
                         .foregroundStyle(CarbonTheme.primary)
                     Spacer()
-                    Text("\(activeBucket.workoutCount) 次训练")
+                    Text(tr("\(activeBucket.workoutCount) 次训练", "\(activeBucket.workoutCount) workouts"))
                         .font(CarbonTheme.Typography.monoSm)
                         .foregroundStyle(CarbonTheme.onSurfaceVariant)
                 }
@@ -475,7 +580,7 @@ struct HealthTrendsView: View {
                                     RoundedRectangle(cornerRadius: 4, style: .continuous)
                                         .fill(isSelected ? CarbonTheme.primary : CarbonTheme.secondary.opacity(0.78))
                                         .frame(height: max(5, plotH * ratio))
-                                    Text(b.weekLabel)
+                                    Text(tl(b.weekLabel))
                                         .font(.system(size: 9.5, weight: isSelected ? .bold : .medium, design: .monospaced))
                                         .foregroundStyle(isSelected ? CarbonTheme.primary : CarbonTheme.onSurfaceVariant)
                                         .frame(height: 14)
@@ -512,50 +617,100 @@ struct HealthTrendsView: View {
     private var acwrAndLoadFocusCard: some View {
         let loadDataset = store.cachedTrend(metric: .trainingLoad, range: selectedWindow.metricRange)
 
-        return Button {
-            onNavigate(.metricHistory(.trainingLoad))
-        } label: {
-            VStack(alignment: .leading, spacing: CarbonTheme.Spacing.md) {
-                HStack {
+        return VStack(alignment: .leading, spacing: CarbonTheme.Spacing.md) {
+            HStack(alignment: .top, spacing: 8) {
+                Button {
+                    onNavigate(.metricHistory(.trainingLoad))
+                } label: {
                     VStack(alignment: .leading, spacing: 2) {
-                        Text("训练负荷通道与能量焦点")
+                        Text(tr("训练负荷通道与能量焦点", "Training Load & Load Focus"))
                             .font(CarbonTheme.Typography.titleMd)
                             .foregroundStyle(CarbonTheme.onSurface)
-                        Text("短期 \(snap.trainingStatus.sevenDayLoad) / 长期 \(snap.trainingStatus.chronicLoad) · ACWR \(snap.trainingStatus.acwrPreciseText)")
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.85)
+                        Text(tr("短期 \(snap.trainingStatus.sevenDayLoad) / 长期 \(snap.trainingStatus.chronicLoad) · ACWR \(snap.trainingStatus.acwrPreciseText)", "Acute \(snap.trainingStatus.sevenDayLoad) / Chronic \(snap.trainingStatus.chronicLoad) · ACWR \(snap.trainingStatus.acwrPreciseText)"))
                             .font(.system(size: 11, design: .monospaced))
                             .foregroundStyle(CarbonTheme.onSurfaceVariant)
-                    }
-                    Spacer()
-                    HStack(spacing: 4) {
-                        Text(snap.trainingStatus.shortStatusWord)
-                            .font(CarbonTheme.Typography.labelSm)
-                            .foregroundStyle(CarbonTheme.secondary)
-                        Image(systemName: "chevron.right")
-                            .font(.system(size: 11, weight: .semibold))
-                            .foregroundStyle(CarbonTheme.onSurfaceVariant)
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.85)
                     }
                 }
+                .buttonStyle(.plain)
+                .layoutPriority(1)
 
-                if let pts = loadDataset?.points, pts.count >= 2 {
-                    MetricDateTrendCanvas(
-                        points: pts,
-                        primaryColor: CarbonTheme.primary,
-                        secondaryColor: CarbonTheme.secondary,
-                        showPointMarkers: pts.count <= 12
-                    )
-                    .frame(height: 150)
-                }
+                Spacer(minLength: 4)
 
-                // 3-Row Garmin Load Focus Balance Bars
-                VStack(spacing: 8) {
-                    loadFocusRow(label: "低有氧基础", pct: snap.trainingStatus.lowAerobicPct, optimalRange: "30–50%", color: CarbonTheme.primary)
-                    loadFocusRow(label: "高有氧阈值", pct: snap.trainingStatus.highAerobicPct, optimalRange: "30–48%", color: CarbonTheme.secondary)
-                    loadFocusRow(label: "无氧爆发力", pct: snap.trainingStatus.anaerobicPct, optimalRange: "10–25%", color: CarbonTheme.tertiary)
+                HStack(spacing: 6) {
+                    Button {
+                        onNavigate(.metricHistory(.trainingLoad))
+                    } label: {
+                        HStack(spacing: 3) {
+                            Text(tl(snap.trainingStatus.shortStatusWord))
+                                .font(CarbonTheme.Typography.labelSm)
+                                .foregroundStyle(CarbonTheme.secondary)
+                            Image(systemName: "chevron.right")
+                                .font(.system(size: 11, weight: .semibold))
+                                .foregroundStyle(CarbonTheme.onSurfaceVariant)
+                        }
+                    }
+                    .buttonStyle(.plain)
+
+                    if let loadDataset, loadDataset.points.count >= 2 {
+                        TelemetryChartExpandButton(accessibilityTitle: tr("横屏查看训练负荷趋势曲线", "Expand Training Load Trend")) {
+                            var legends = [TelemetryLandscapeChartSpec.LegendItem(tl(loadDataset.primaryLegend), color: CarbonTheme.primary)]
+                            if let sec = loadDataset.secondaryLegend {
+                                legends.append(.init(tl(sec), color: CarbonTheme.secondary))
+                            }
+                            store.presentLandscapeChart(
+                                TelemetryLandscapeChartSpec(
+                                    id: "trends-load-\(selectedWindow.rawValue)",
+                                    title: tr("训练负荷通道曲线", "Training Load Channel"),
+                                    subtitle: "ACWR \(snap.trainingStatus.acwrPreciseText)",
+                                    sfSymbol: "gauge.with.dots.needle.67percent",
+                                    accentColor: CarbonTheme.primary,
+                                    mode: .dateTrend(
+                                        points: loadDataset.points,
+                                        primaryColor: CarbonTheme.primary,
+                                        secondaryColor: CarbonTheme.secondary,
+                                        showPointMarkers: loadDataset.points.count <= 14,
+                                        legends: legends
+                                    ),
+                                    stats: [
+                                        .init(label: tr("7日短期", "7D Acute"), value: "\(snap.trainingStatus.sevenDayLoad)", color: CarbonTheme.primary),
+                                        .init(label: tr("28日长期", "28D Chronic"), value: "\(snap.trainingStatus.chronicLoad)", color: CarbonTheme.secondary),
+                                        .init(label: "ACWR", value: snap.trainingStatus.acwrPreciseText, color: CarbonTheme.tertiary),
+                                    ]
+                                )
+                            )
+                        }
+                    }
                 }
             }
-            .carbonCard()
+
+            if let pts = loadDataset?.points, pts.count >= 2 {
+                MetricDateTrendCanvas(
+                    points: pts,
+                    primaryColor: CarbonTheme.primary,
+                    secondaryColor: CarbonTheme.secondary,
+                    showPointMarkers: pts.count <= 12
+                )
+                .frame(height: 150)
+            }
+
+            // 3-Row Garmin Load Focus Balance Bars
+            Button {
+                onNavigate(.metricHistory(.trainingLoad))
+            } label: {
+                VStack(spacing: 8) {
+                    loadFocusRow(label: tr("低有氧基础", "Low Aerobic"), pct: snap.trainingStatus.lowAerobicPct, optimalRange: "30–50%", color: CarbonTheme.primary)
+                    loadFocusRow(label: tr("高有氧阈值", "High Aerobic"), pct: snap.trainingStatus.highAerobicPct, optimalRange: "30–48%", color: CarbonTheme.secondary)
+                    loadFocusRow(label: tr("无氧爆发力", "Anaerobic"), pct: snap.trainingStatus.anaerobicPct, optimalRange: "10–25%", color: CarbonTheme.tertiary)
+                }
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
         }
-        .buttonStyle(CarbonPressableStyle())
+        .carbonCard()
     }
 
     private func loadFocusRow(label: String, pct: Int, optimalRange: String, color: Color) -> some View {
@@ -563,7 +718,7 @@ struct HealthTrendsView: View {
             Text(label)
                 .font(.system(size: 11.5, weight: .medium))
                 .foregroundStyle(CarbonTheme.onSurfaceVariant)
-                .frame(width: 68, alignment: .leading)
+                .frame(width: 74, alignment: .leading)
 
             GeometryReader { geo in
                 ZStack(alignment: .leading) {
@@ -585,10 +740,10 @@ struct HealthTrendsView: View {
                 .foregroundStyle(color)
                 .frame(width: 36, alignment: .trailing)
 
-            Text("目标 \(optimalRange)")
+            Text(tr("目标 \(optimalRange)", "Opt \(optimalRange)"))
                 .font(.system(size: 10, design: .monospaced))
                 .foregroundStyle(CarbonTheme.onSurfaceVariant)
-                .frame(width: 66, alignment: .trailing)
+                .frame(width: 68, alignment: .trailing)
         }
     }
 
@@ -604,7 +759,7 @@ struct HealthTrendsView: View {
                     Image(systemName: "stopwatch.fill")
                         .font(.system(size: 15))
                         .foregroundStyle(CarbonTheme.primary)
-                    Text("全距离成绩预测与有氧能力")
+                    Text(tr("全距离成绩预测与有氧能力", "Race Predictions & VO2 Max"))
                         .font(CarbonTheme.Typography.titleMd)
                         .foregroundStyle(CarbonTheme.onSurface)
                 }
@@ -621,16 +776,16 @@ struct HealthTrendsView: View {
                 ],
                 spacing: 10
             ) {
-                racePredictionTile(distance: "5K 竞速预测", time: p.fiveKPredictionText, pace: p.fiveKPaceText, accent: CarbonTheme.secondary)
-                racePredictionTile(distance: "10K 耐力预测", time: p.tenKPredictionText, pace: p.tenKPaceText, accent: CarbonTheme.primary)
-                racePredictionTile(distance: "半程马拉松", time: p.halfMarathonPredictionText, pace: p.halfMarathonPaceText, accent: CarbonTheme.onSurface)
-                racePredictionTile(distance: "全程马拉松", time: p.marathonPredictionText, pace: p.marathonPaceText, accent: CarbonTheme.tertiary)
+                racePredictionTile(distance: tr("5K 竞速预测", "5K Prediction"), time: p.fiveKPredictionText, pace: p.fiveKPaceText, accent: CarbonTheme.secondary)
+                racePredictionTile(distance: tr("10K 耐力预测", "10K Prediction"), time: p.tenKPredictionText, pace: p.tenKPaceText, accent: CarbonTheme.primary)
+                racePredictionTile(distance: tr("半程马拉松", "Half Marathon"), time: p.halfMarathonPredictionText, pace: p.halfMarathonPaceText, accent: CarbonTheme.onSurface)
+                racePredictionTile(distance: tr("全程马拉松", "Marathon"), time: p.marathonPredictionText, pace: p.marathonPaceText, accent: CarbonTheme.tertiary)
             }
 
             HStack(spacing: 10) {
                 if hasLactate {
                     VStack(alignment: .leading, spacing: 2) {
-                        Text("乳酸阈值配速 / 心率")
+                        Text(tr("乳酸阈值配速 / 心率", "Lactate Threshold Pace / HR"))
                             .font(.system(size: 11))
                             .foregroundStyle(CarbonTheme.onSurfaceVariant)
                         Text("\(p.ltPaceText) · \(p.ltHeartRateText)")
@@ -639,16 +794,16 @@ struct HealthTrendsView: View {
                     }
                 } else {
                     VStack(alignment: .leading, spacing: 2) {
-                        Text("体能年龄进化目标")
+                        Text(tr("体能年龄进化目标", "Fitness Age Target"))
                             .font(.system(size: 11))
                             .foregroundStyle(CarbonTheme.onSurfaceVariant)
-                        Text("\(snap.fitnessAgeDetail.fitnessAgeText) 岁 → 目标 \(snap.fitnessAgeDetail.achievableAgeText) 岁")
+                        Text(tr("\(snap.fitnessAgeDetail.fitnessAgeText) 岁 → 目标 \(snap.fitnessAgeDetail.achievableAgeText) 岁", "\(snap.fitnessAgeDetail.fitnessAgeText) yrs → Goal \(snap.fitnessAgeDetail.achievableAgeText) yrs"))
                             .font(CarbonTheme.Typography.monoSm)
                             .foregroundStyle(CarbonTheme.secondary)
                     }
                 }
                 Spacer()
-                Text("基于 \(snap.deviceModelCode) Firstbeat 模型")
+                Text(tr("基于 \(snap.deviceModelCode) Firstbeat 模型", "Powered by \(snap.deviceModelCode) Firstbeat"))
                     .font(.system(size: 10.5))
                     .foregroundStyle(CarbonTheme.onSurfaceVariant)
             }
@@ -667,7 +822,7 @@ struct HealthTrendsView: View {
                 .font(CarbonTheme.Typography.monoTitleMd)
                 .monospacedDigit()
                 .foregroundStyle(accent)
-            Text("配速 \(pace)")
+            Text(tr("配速 \(pace)", "Pace \(pace)"))
                 .font(.system(size: 10.5, design: .monospaced))
                 .foregroundStyle(CarbonTheme.onSurfaceVariant)
         }
@@ -691,7 +846,7 @@ struct HealthTrendsView: View {
                         Image(systemName: "moon.zzz.fill")
                             .font(.system(size: 13))
                             .foregroundStyle(CarbonTheme.sleep)
-                        Text("睡眠周期均值")
+                        Text(tr("睡眠周期均值", "Avg Sleep Score"))
                             .font(CarbonTheme.Typography.labelLg)
                             .foregroundStyle(CarbonTheme.onSurface)
                         Spacer()
@@ -699,10 +854,10 @@ struct HealthTrendsView: View {
                             .font(.system(size: 10))
                             .foregroundStyle(CarbonTheme.onSurfaceVariant)
                     }
-                    Text(sleepTrend?.averageValue ?? "\(snap.sleep.score) 分")
+                    Text(tl(sleepTrend?.averageValue ?? "\(snap.sleep.score) 分"))
                         .font(CarbonTheme.Typography.monoTitleMd)
                         .foregroundStyle(CarbonTheme.sleep)
-                    Text("今晚建议 \(snap.sleep.coach.recommendedDurationText)")
+                    Text(tr("今晚建议 \(snap.sleep.coach.recommendedDurationText)", "Tonight \(snap.sleep.coach.recommendedDurationText)"))
                         .font(.system(size: 11, design: .monospaced))
                         .foregroundStyle(CarbonTheme.onSurfaceVariant)
                 }
@@ -718,7 +873,7 @@ struct HealthTrendsView: View {
                         Image(systemName: "scalemass.fill")
                             .font(.system(size: 13))
                             .foregroundStyle(CarbonTheme.primary)
-                        Text("体重区间变化")
+                        Text(tr("体重区间变化", "Weight Change"))
                             .font(CarbonTheme.Typography.labelLg)
                             .foregroundStyle(CarbonTheme.onSurface)
                         Spacer()
@@ -729,7 +884,7 @@ struct HealthTrendsView: View {
                     Text(snap.bodyComposition.weightValueText)
                         .font(CarbonTheme.Typography.monoTitleMd)
                         .foregroundStyle(CarbonTheme.onSurface)
-                    Text("区间 \(weightTrend?.extraValue ?? snap.bodyComposition.deltaText) · BMI \(snap.bodyComposition.bmiValueText)")
+                    Text(tr("区间 \(weightTrend?.extraValue ?? snap.bodyComposition.deltaText) · BMI \(snap.bodyComposition.bmiValueText)", "Δ \(tl(weightTrend?.extraValue ?? snap.bodyComposition.deltaText)) · BMI \(snap.bodyComposition.bmiValueText)"))
                         .font(.system(size: 11, design: .monospaced))
                         .foregroundStyle(CarbonTheme.secondary)
                         .lineLimit(1)

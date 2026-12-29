@@ -66,8 +66,8 @@ struct MetricHistoryDetailView: View {
                 DucatiTopAccentLine(isSyncing: isLoading || store.isSyncing)
 
                 CarbonDetailHeader(
-                    title: "\(metric.title)详情",
-                    subtitle: "\(snap.shortDateText) · 支持 今日至 1年 及按年切换",
+                    title: tr("\(metric.title)详情", metric.title),
+                    subtitle: tr("\(snap.shortDateText) · 支持 今日至 1年 及按年切换", "\(tl(snap.shortDateText)) · Today to 1Y & Annual History"),
                     onBack: onBack
                 ) {
                     if metric == .weight {
@@ -79,7 +79,7 @@ struct MetricHistoryDetailView: View {
                                 HStack(spacing: 3) {
                                     Image(systemName: "target")
                                         .font(.system(size: 11, weight: .bold))
-                                    Text("设目标")
+                                    Text(tr("设目标", "Goal"))
                                         .font(.system(size: 11.5, weight: .bold))
                                 }
                                 .foregroundStyle(CarbonTheme.onSurface)
@@ -99,7 +99,7 @@ struct MetricHistoryDetailView: View {
                                 HStack(spacing: 3) {
                                     Image(systemName: "plus")
                                         .font(.system(size: 11, weight: .heavy))
-                                    Text("记体重")
+                                    Text(tr("记体重", "Log"))
                                         .font(.system(size: 11.5, weight: .bold))
                                 }
                                 .foregroundStyle(CarbonTheme.onPrimary)
@@ -117,7 +117,7 @@ struct MetricHistoryDetailView: View {
                             HStack(spacing: 4) {
                                 Image(systemName: "target")
                                     .font(.system(size: 11.5, weight: .bold))
-                                Text("设目标")
+                                Text(tr("设目标", "Set Goal"))
                                     .font(.system(size: 12, weight: .bold))
                             }
                             .foregroundStyle(CarbonTheme.onPrimary)
@@ -292,6 +292,23 @@ struct MetricHistoryDetailView: View {
         }
     }
 
+    private func openMetricLandscape(range: MetricTimeRange) {
+        store.presentLandscapeChart(
+            TelemetryLandscapeChartSpec(
+                id: "metric-\(metric.rawValue)-\(range.rawValue)",
+                title: tr("\(metric.title)曲线", "\(metric.title) Curve"),
+                subtitle: tl(snap.shortDateText),
+                sfSymbol: metric.sfSymbol,
+                accentColor: primaryColorForMetric,
+                mode: .metricHistory(
+                    metric: metric,
+                    initialRange: range,
+                    initialYear: range == .oneYear ? effectiveYear : nil
+                )
+            )
+        )
+    }
+
     // MARK: - Sliding 6-Window Time Range Selector (`今日 / 7天 / 1个月 / 3个月 / 6个月 / 1年`)
 
     private var timeRangeSelectorBar: some View {
@@ -356,13 +373,13 @@ struct MetricHistoryDetailView: View {
             }
             .buttonStyle(.plain)
             .disabled(!canStepBack)
-            .accessibilityLabel("上一年")
+            .accessibilityLabel(tr("上一年", "Previous Year"))
 
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 6) {
-                    yearPill(label: "近1年", year: nil)
+                    yearPill(label: tr("近1年", "Past Year"), year: nil)
                     ForEach(quickYears, id: \.self) { yr in
-                        yearPill(label: "\(yr)年", year: yr)
+                        yearPill(label: tr("\(yr)年", "\(yr)"), year: yr)
                     }
                 }
                 .padding(.horizontal, 2)
@@ -389,7 +406,7 @@ struct MetricHistoryDetailView: View {
             }
             .buttonStyle(.plain)
             .disabled(!canStepForward)
-            .accessibilityLabel("下一年")
+            .accessibilityLabel(tr("下一年", "Next Year"))
         }
         .padding(.horizontal, 6)
         .padding(.vertical, 5)
@@ -440,16 +457,16 @@ struct MetricHistoryDetailView: View {
     private var cacheStatusBadgeText: String? {
         if snap.isDemoData { return nil }
         if isLoading && currentDataset != nil {
-            return "后台更新中"
+            return tr("后台更新中", "Updating")
         }
         guard let entry = currentCacheEntry else { return nil }
         if entry.isImmutableHistory {
-            return store.iCloudStatus.isCloudEnabled ? "iCloud 永久缓存" : "历史永久缓存"
+            return store.iCloudStatus.isCloudEnabled ? tr("iCloud 永久缓存", "iCloud Archived") : tr("历史永久缓存", "Archived")
         }
         if store.iCloudStatus.isCloudEnabled {
-            return "iCloud 已缓存"
+            return tr("iCloud 已缓存", "iCloud Cached")
         }
-        return "本地高速缓存"
+        return tr("本地高速缓存", "Cached")
     }
 
     private var trendChartCard: some View {
@@ -459,10 +476,13 @@ struct MetricHistoryDetailView: View {
                     Image(systemName: metric.sfSymbol)
                         .font(.system(size: 15, weight: .semibold))
                         .foregroundStyle(primaryColorForMetric)
-                    Text("\(activeWindow.displayTitle)变化曲线")
+                    Text(tr("\(activeWindow.displayTitle)变化曲线", "\(activeWindow.displayTitle) Trend"))
                         .font(CarbonTheme.Typography.titleMd)
                         .foregroundStyle(CarbonTheme.onSurface)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.85)
                 }
+                .layoutPriority(1)
                 Spacer(minLength: 4)
                 if let badge = cacheStatusBadgeText {
                     HStack(spacing: 4) {
@@ -470,15 +490,22 @@ struct MetricHistoryDetailView: View {
                             .font(.system(size: 9.5, weight: .bold))
                         Text(badge)
                             .font(.system(size: 10, weight: .semibold))
+                            .lineLimit(1)
                     }
                     .foregroundStyle(CarbonTheme.secondary)
                     .padding(.horizontal, 7)
                     .padding(.vertical, 3)
                     .background(CarbonTheme.secondary.opacity(0.14), in: Capsule())
                 } else {
-                    Text("按住曲线滑动查看")
+                    Text(tr("滑动取数", "Drag to scrub"))
                         .font(.system(size: 11))
                         .foregroundStyle(CarbonTheme.onSurfaceVariant)
+                        .lineLimit(1)
+                }
+                if let dataset = currentDataset, !dataset.points.isEmpty {
+                    TelemetryChartExpandButton(accessibilityTitle: tr("横屏查看\(activeWindow.displayTitle)\(metric.title)曲线", "Expand \(activeWindow.displayTitle) \(metric.title) Chart")) {
+                        openMetricLandscape(range: selectedRange)
+                    }
                 }
             }
 
@@ -493,12 +520,12 @@ struct MetricHistoryDetailView: View {
                 .frame(height: 192)
 
                 HStack {
-                    Text(dataset.primaryLegend)
+                    Text(tl(dataset.primaryLegend))
                         .font(CarbonTheme.Typography.bodySm)
                         .foregroundStyle(primaryColorForMetric)
                     Spacer()
                     if let sec = dataset.secondaryLegend {
-                        Text(sec)
+                        Text(tl(sec))
                             .font(CarbonTheme.Typography.bodySm)
                             .foregroundStyle(secondaryColorForMetric)
                     }
@@ -507,7 +534,7 @@ struct MetricHistoryDetailView: View {
                 VStack(spacing: CarbonTheme.Spacing.sm) {
                     ProgressView()
                         .tint(CarbonTheme.primary)
-                    Text("正在拉取佳明中国\(activeWindow.displayTitle)数据并写入缓存...")
+                    Text(tr("正在拉取\(store.activeGarminRegion.displayName)\(activeWindow.displayTitle)数据并写入缓存...", "Fetching \(activeWindow.displayTitle) from \(store.activeGarminRegion.displayName)..."))
                         .font(CarbonTheme.Typography.bodySm)
                         .foregroundStyle(CarbonTheme.onSurfaceVariant)
                 }
@@ -515,7 +542,7 @@ struct MetricHistoryDetailView: View {
                 .frame(height: 176)
                 .background(CarbonTheme.surfaceContainerLowest, in: RoundedRectangle(cornerRadius: CarbonTheme.Radius.md))
             } else {
-                Text("\(activeWindow.displayTitle)暂无历史采样记录")
+                Text(tr("\(activeWindow.displayTitle)暂无历史采样记录", "No historical samples for \(activeWindow.displayTitle)"))
                     .font(CarbonTheme.Typography.bodySm)
                     .foregroundStyle(CarbonTheme.onSurfaceVariant)
                     .frame(maxWidth: .infinity)
@@ -534,10 +561,10 @@ struct MetricHistoryDetailView: View {
             GridItem(.flexible(), spacing: CarbonTheme.Spacing.sm),
         ]
         return LazyVGrid(columns: cols, spacing: CarbonTheme.Spacing.sm) {
-            statBox(label: dataset.averageLabel, value: dataset.averageValue, tint: primaryColorForMetric)
-            statBox(label: dataset.highLabel, value: dataset.highValue, tint: CarbonTheme.onSurface)
-            statBox(label: dataset.lowLabel, value: dataset.lowValue, tint: CarbonTheme.secondary)
-            statBox(label: dataset.extraLabel, value: dataset.extraValue, tint: CarbonTheme.tertiary)
+            statBox(label: tl(dataset.averageLabel), value: tl(dataset.averageValue), tint: primaryColorForMetric)
+            statBox(label: tl(dataset.highLabel), value: tl(dataset.highValue), tint: CarbonTheme.onSurface)
+            statBox(label: tl(dataset.lowLabel), value: tl(dataset.lowValue), tint: CarbonTheme.secondary)
+            statBox(label: tl(dataset.extraLabel), value: tl(dataset.extraValue), tint: CarbonTheme.tertiary)
         }
     }
 
@@ -566,30 +593,38 @@ struct MetricHistoryDetailView: View {
             let ble = store.bleHeartRate
             let isBLELive = ble.isStreamingLive
             let hrFreshness = snap.heartRate.freshnessState(isDemo: snap.isDemoData)
-            let hrClock = snap.heartRate.latestSampleTimeText ?? "上次"
+            let hrClock = snap.heartRate.latestSampleTimeText ?? tr("上次", "Prev")
             let hrRightBadge: String = if isBLELive, let liveBPM = ble.liveBPM {
-                "● 蓝牙实时 \(liveBPM) bpm"
+                tr("● 蓝牙实时 \(liveBPM) bpm", "● Live BLE \(liveBPM) bpm")
             } else {
                 switch hrFreshness {
-                case .liveRecent: "当前 \(snap.heartRate.currentBPM) bpm"
-                case .offWrist: "静息 \(snap.heartRate.restingBPM) · 未佩戴"
-                case .awaitingWatchUpload: "静息 \(snap.heartRate.restingBPM) (\(hrClock) 为 \(snap.heartRate.currentBPM))"
+                case .liveRecent: tr("当前 \(snap.heartRate.currentBPM) bpm", "Now \(snap.heartRate.currentBPM) bpm")
+                case .offWrist: tr("静息 \(snap.heartRate.restingBPM) · 未佩戴", "RHR \(snap.heartRate.restingBPM) · Off Wrist")
+                case .awaitingWatchUpload: tr("静息 \(snap.heartRate.restingBPM) (\(hrClock) 为 \(snap.heartRate.currentBPM))", "RHR \(snap.heartRate.restingBPM) (\(hrClock): \(snap.heartRate.currentBPM))")
                 }
             }
             VStack(alignment: .leading, spacing: CarbonTheme.Spacing.md) {
-                HStack {
-                    Text("今日连续心率 (2分钟/点)")
+                HStack(spacing: 8) {
+                    Text(tr("今日连续心率", "Today Continuous HR"))
                         .font(CarbonTheme.Typography.titleMd)
                         .foregroundStyle(CarbonTheme.onSurface)
-                    Spacer()
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.85)
+                        .layoutPriority(1)
+                    Spacer(minLength: 4)
                     Text(hrRightBadge)
                         .font(CarbonTheme.Typography.monoSm)
                         .contentTransition(.numericText())
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.8)
                         .foregroundStyle(
                             isBLELive
                                 ? CarbonTheme.secondary
                                 : (hrFreshness == .liveRecent ? CarbonTheme.hr : CarbonTheme.tertiary)
                         )
+                    TelemetryChartExpandButton(accessibilityTitle: tr("横屏查看今日连续心率", "Expand Today Continuous HR")) {
+                        openMetricLandscape(range: .today)
+                    }
                 }
                 TelemetryCurveCanvas(
                     series: [
@@ -608,9 +643,9 @@ struct MetricHistoryDetailView: View {
                 .frame(height: 142)
 
                 HStack {
-                    miniMetric("今日静息", "\(snap.heartRate.restingBPM) bpm")
-                    miniMetric("7天静息均值", "\(snap.heartRate.sevenDayRestingAvgBPM) bpm")
-                    miniMetric("今日峰值", "\(snap.heartRate.peakBPM) bpm")
+                    miniMetric(tr("今日静息", "Today RHR"), "\(snap.heartRate.restingBPM) bpm")
+                    miniMetric(tr("7天静息均值", "7D Avg RHR"), "\(snap.heartRate.sevenDayRestingAvgBPM) bpm")
+                    miniMetric(tr("今日峰值", "Today Peak"), "\(snap.heartRate.peakBPM) bpm")
                 }
             }
             .carbonCard()
@@ -618,7 +653,7 @@ struct MetricHistoryDetailView: View {
         case .calories:
             VStack(alignment: .leading, spacing: CarbonTheme.Spacing.md) {
                 HStack {
-                    Text("今日能量消耗构成")
+                    Text(tr("今日能量消耗构成", "Today Energy Breakdown"))
                         .font(CarbonTheme.Typography.titleMd)
                         .foregroundStyle(CarbonTheme.onSurface)
                     Spacer()
@@ -635,23 +670,30 @@ struct MetricHistoryDetailView: View {
                     interSegmentSpacing: 3
                 )
                 HStack {
-                    miniMetric("运动消耗", "\(snap.calories.activeKcal) kcal")
-                    miniMetric("静息基础代谢", "\(snap.calories.bmrKcal) kcal")
-                    miniMetric("运动占比", "\(Int((snap.calories.activeFraction * 100).rounded()))%")
+                    miniMetric(tr("运动消耗", "Active Burn"), "\(snap.calories.activeKcal) kcal")
+                    miniMetric(tr("静息基础代谢", "Resting BMR"), "\(snap.calories.bmrKcal) kcal")
+                    miniMetric(tr("运动占比", "Active Share"), "\(Int((snap.calories.activeFraction * 100).rounded()))%")
                 }
             }
             .carbonCard()
 
         case .stress:
             VStack(alignment: .leading, spacing: CarbonTheme.Spacing.md) {
-                HStack {
-                    Text("今日压力连续采样 (3分钟/点)")
+                HStack(spacing: 8) {
+                    Text(tr("今日连续压力", "Today Continuous Stress"))
                         .font(CarbonTheme.Typography.titleMd)
                         .foregroundStyle(CarbonTheme.onSurface)
-                    Spacer()
-                    Text("均压 \(snap.stress.averageScore)")
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.85)
+                        .layoutPriority(1)
+                    Spacer(minLength: 4)
+                    Text(tr("均压 \(snap.stress.averageScore)", "Avg \(snap.stress.averageScore)"))
                         .font(CarbonTheme.Typography.monoSm)
+                        .lineLimit(1)
                         .foregroundStyle(CarbonTheme.tertiary)
+                    TelemetryChartExpandButton(accessibilityTitle: tr("横屏查看今日连续压力", "Expand Today Continuous Stress")) {
+                        openMetricLandscape(range: .today)
+                    }
                 }
                 TelemetryCurveCanvas(
                     series: [
@@ -659,7 +701,7 @@ struct MetricHistoryDetailView: View {
                             values: snap.stress.stressSeries.isEmpty ? [18, 22, 19, 25] : snap.stress.stressSeries,
                             color: CarbonTheme.tertiary,
                             lineWidth: 2.3,
-                            unitSuffix: "压力",
+                            unitSuffix: tr("压力", "Stress"),
                             showAreaFill: true
                         )
                     ],
@@ -679,7 +721,7 @@ struct MetricHistoryDetailView: View {
         case .weight:
             VStack(alignment: .leading, spacing: CarbonTheme.Spacing.md) {
                 HStack {
-                    Text("身体成分快照")
+                    Text(tr("身体成分快照", "Body Composition"))
                         .font(CarbonTheme.Typography.titleMd)
                         .foregroundStyle(CarbonTheme.onSurface)
                     Spacer()
@@ -688,7 +730,7 @@ struct MetricHistoryDetailView: View {
                         isShowingWeightGoalSheet = true
                     } label: {
                         Label(
-                            snap.bodyComposition.goalWeightKg == nil ? "设定目标体重" : "调整目标",
+                            snap.bodyComposition.goalWeightKg == nil ? tr("设定目标体重", "Set Goal") : tr("调整目标", "Edit Goal"),
                             systemImage: "target"
                         )
                         .font(CarbonTheme.Typography.labelSm)
@@ -697,13 +739,13 @@ struct MetricHistoryDetailView: View {
                     .buttonStyle(.plain)
                 }
                 HStack {
-                    miniMetric("当前体重", snap.bodyComposition.weightValueText)
+                    miniMetric(tr("当前体重", "Current"), snap.bodyComposition.weightValueText)
                     miniMetric(
-                        "目标体重",
-                        snap.bodyComposition.goalWeightKg.map { String(format: "%.1f kg", $0) } ?? "未设定"
+                        tr("目标体重", "Goal"),
+                        snap.bodyComposition.goalWeightKg.map { String(format: "%.1f kg", $0) } ?? tr("未设定", "Not set")
                     )
-                    miniMetric("BMI 指数", snap.bodyComposition.bmiValueText)
-                    miniMetric("较上次变化", snap.bodyComposition.deltaText)
+                    miniMetric(tr("BMI 指数", "BMI"), snap.bodyComposition.bmiValueText)
+                    miniMetric(tr("较上次变化", "Change"), snap.bodyComposition.deltaText)
                 }
             }
             .carbonCard()
@@ -711,7 +753,7 @@ struct MetricHistoryDetailView: View {
         case .steps:
             VStack(alignment: .leading, spacing: CarbonTheme.Spacing.md) {
                 HStack {
-                    Text("今日达标进度与指标")
+                    Text(tr("今日达标进度与指标", "Today Step Goal & Activity"))
                         .font(CarbonTheme.Typography.titleMd)
                         .foregroundStyle(CarbonTheme.onSurface)
                     Spacer()
@@ -727,9 +769,9 @@ struct MetricHistoryDetailView: View {
                     height: 10
                 )
                 HStack {
-                    miniMetric("估算距离", String(format: "%.2f km", snap.steps.distanceKm))
-                    miniMetric("气压爬楼", "\(snap.steps.floorsClimbed) 层")
-                    miniMetric("强度活动", "\(snap.steps.intensityMinutes) 分钟")
+                    miniMetric(tr("估算距离", "Est. Distance"), String(format: "%.2f km", snap.steps.distanceKm))
+                    miniMetric(tr("气压爬楼", "Floors"), tr("\(snap.steps.floorsClimbed) 层", "\(snap.steps.floorsClimbed) flrs"))
+                    miniMetric(tr("强度活动", "Intensity"), tr("\(snap.steps.intensityMinutes) 分钟", "\(snap.steps.intensityMinutes) min"))
                 }
 
                 HStack {
@@ -737,7 +779,7 @@ struct MetricHistoryDetailView: View {
                         Image(systemName: "target")
                             .font(.system(size: 12, weight: .semibold))
                             .foregroundStyle(CarbonTheme.primary)
-                        Text("每日步数目标：\(snap.steps.formattedGoal) 步")
+                        Text(tr("每日步数目标：\(snap.steps.formattedGoal) 步", "Daily Goal: \(snap.steps.formattedGoal) steps"))
                             .font(CarbonTheme.Typography.bodySm)
                             .monospacedDigit()
                             .foregroundStyle(CarbonTheme.onSurfaceVariant)
@@ -747,7 +789,7 @@ struct MetricHistoryDetailView: View {
                         CarbonHaptics.tapLight()
                         isShowingStepGoalSheet = true
                     } label: {
-                        Text("调整目标")
+                        Text(tr("调整目标", "Edit Goal"))
                             .font(CarbonTheme.Typography.labelSm)
                             .foregroundStyle(CarbonTheme.primary)
                             .padding(.horizontal, 10)
@@ -762,14 +804,22 @@ struct MetricHistoryDetailView: View {
 
         case .bodyBattery:
             VStack(alignment: .leading, spacing: CarbonTheme.Spacing.md) {
-                HStack {
-                    Text("今日电量充放曲线 (3分钟/点)")
+                HStack(spacing: 8) {
+                    Text(tr("今日电量充放曲线", "Today Body Battery Curve"))
                         .font(CarbonTheme.Typography.titleMd)
                         .foregroundStyle(CarbonTheme.onSurface)
-                    Spacer()
-                    Text("当前 \(snap.bodyBattery.currentScore) / 100")
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.85)
+                        .layoutPriority(1)
+                    Spacer(minLength: 4)
+                    Text(tr("当前 \(snap.bodyBattery.currentScore) / 100", "Now \(snap.bodyBattery.currentScore) / 100"))
                         .font(CarbonTheme.Typography.monoSm)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.85)
                         .foregroundStyle(CarbonTheme.secondary)
+                    TelemetryChartExpandButton(accessibilityTitle: tr("横屏查看今日电量充放曲线", "Expand Today Body Battery Curve")) {
+                        openMetricLandscape(range: .today)
+                    }
                 }
                 TelemetryCurveCanvas(
                     series: [
@@ -777,7 +827,7 @@ struct MetricHistoryDetailView: View {
                             values: snap.stress.bodyBatterySeries.isEmpty ? [42, 74, 68] : snap.stress.bodyBatterySeries,
                             color: CarbonTheme.secondary,
                             lineWidth: 2.5,
-                            unitSuffix: "电量",
+                            unitSuffix: tr("电量", "BB"),
                             showAreaFill: true
                         )
                     ],
@@ -788,14 +838,14 @@ struct MetricHistoryDetailView: View {
                 .frame(height: 134)
 
                 HStack {
-                    miniMetric("睡眠充能", "+\(snap.bodyBattery.sleepCharge)")
-                    miniMetric("日间消耗", "-\(abs(snap.bodyBattery.activityDrain))")
-                    miniMetric("今日最高", "\(snap.bodyBattery.highestScore)")
+                    miniMetric(tr("睡眠充能", "Sleep Charge"), "+\(snap.bodyBattery.sleepCharge)")
+                    miniMetric(tr("日间消耗", "Daily Drain"), "-\(abs(snap.bodyBattery.activityDrain))")
+                    miniMetric(tr("今日最高", "Today High"), "\(snap.bodyBattery.highestScore)")
                 }
 
                 if !snap.bodyBattery.factorEvents.isEmpty {
                     VStack(alignment: .leading, spacing: 6) {
-                        Text("电量充放事件归因")
+                        Text(tr("电量充放事件归因", "Body Battery Factors"))
                             .font(CarbonTheme.Typography.labelSm)
                             .foregroundStyle(CarbonTheme.onSurfaceVariant)
                         ForEach(snap.bodyBattery.factorEvents) { ev in
@@ -803,7 +853,7 @@ struct MetricHistoryDetailView: View {
                                 Text(ev.timeText)
                                     .font(CarbonTheme.Typography.monoSm)
                                     .foregroundStyle(CarbonTheme.onSurfaceVariant)
-                                Text(ev.title)
+                                Text(tl(ev.title))
                                     .font(CarbonTheme.Typography.bodySm)
                                     .foregroundStyle(CarbonTheme.onSurface)
                                 Spacer()
@@ -822,7 +872,7 @@ struct MetricHistoryDetailView: View {
         case .sleep:
             VStack(alignment: .leading, spacing: CarbonTheme.Spacing.md) {
                 HStack {
-                    Text("昨晚睡眠分期与睡眠教练")
+                    Text(tr("昨晚睡眠分期与睡眠教练", "Sleep Stages & Sleep Coach"))
                         .font(CarbonTheme.Typography.titleMd)
                         .foregroundStyle(CarbonTheme.onSurface)
                     Spacer()
@@ -835,29 +885,29 @@ struct MetricHistoryDetailView: View {
                     .frame(height: 68)
 
                 HStack {
-                    miniMetric("深睡", snap.sleep.deepDurationText)
-                    miniMetric("浅睡", snap.sleep.lightDurationText)
+                    miniMetric(tr("深睡", "Deep"), snap.sleep.deepDurationText)
+                    miniMetric(tr("浅睡", "Light"), snap.sleep.lightDurationText)
                     miniMetric("REM", snap.sleep.remDurationText)
-                    miniMetric("昨晚 HRV", "\(snap.hrv.lastNightAvgMs) ms")
+                    miniMetric(tr("昨晚 HRV", "Night HRV"), "\(snap.hrv.lastNightAvgMs) ms")
                 }
 
                 VStack(alignment: .leading, spacing: 4) {
                     HStack {
-                        Text("今晚睡眠教练建议：\(snap.sleep.coach.recommendedDurationText)")
+                        Text(tr("今晚睡眠教练建议：\(snap.sleep.coach.recommendedDurationText)", "Sleep Coach Tonight: \(snap.sleep.coach.recommendedDurationText)"))
                             .font(CarbonTheme.Typography.labelSm)
                             .foregroundStyle(CarbonTheme.sleep)
                         Spacer()
                         if snap.sleep.coach.sleepDebtMinutes > 0 {
-                            Text("睡眠债 \(snap.sleep.coach.sleepDebtMinutes) 分钟")
+                            Text(tr("睡眠债 \(snap.sleep.coach.sleepDebtMinutes) 分钟", "Sleep Debt \(snap.sleep.coach.sleepDebtMinutes)m"))
                                 .font(.system(size: 11, design: .monospaced))
                                 .foregroundStyle(CarbonTheme.tertiary)
                         }
                     }
-                    Text(snap.sleep.coach.adjustmentSummary)
+                    Text(tl(snap.sleep.coach.adjustmentSummary))
                         .font(CarbonTheme.Typography.bodySm)
                         .foregroundStyle(CarbonTheme.onSurfaceVariant)
                     ForEach(snap.sleep.coach.naps) { nap in
-                        Text("日间小睡：\(nap.startEndText) · \(nap.durationMinutes) 分钟")
+                        Text(tr("日间小睡：\(nap.startEndText) · \(nap.durationMinutes) 分钟", "Nap: \(nap.startEndText) · \(nap.durationMinutes) min"))
                             .font(CarbonTheme.Typography.monoSm)
                             .foregroundStyle(CarbonTheme.secondary)
                     }
@@ -870,22 +920,22 @@ struct MetricHistoryDetailView: View {
         case .fitnessAge:
             VStack(alignment: .leading, spacing: CarbonTheme.Spacing.md) {
                 HStack {
-                    Text("体能年龄评估因子")
+                    Text(tr("体能年龄评估因子", "Fitness Age Factors"))
                         .font(CarbonTheme.Typography.titleMd)
                         .foregroundStyle(CarbonTheme.onSurface)
                     Spacer()
-                    Text(snap.fitnessAgeDetail.updatedDateText)
+                    Text(tl(snap.fitnessAgeDetail.updatedDateText))
                         .font(CarbonTheme.Typography.bodySm)
                         .foregroundStyle(CarbonTheme.onSurfaceVariant)
                 }
                 HStack {
-                    miniMetric("身体年龄", "\(snap.fitnessAgeDetail.fitnessAgeText) 岁")
-                    miniMetric("实际年龄", snap.fitnessAgeDetail.chronologicalAge > 0 ? "\(snap.fitnessAgeDetail.chronologicalAge) 岁" : "--")
-                    miniMetric("可达成目标", "\(snap.fitnessAgeDetail.achievableAgeText) 岁")
+                    miniMetric(tr("身体年龄", "Fitness Age"), tr("\(snap.fitnessAgeDetail.fitnessAgeText) 岁", "\(snap.fitnessAgeDetail.fitnessAgeText) yrs"))
+                    miniMetric(tr("实际年龄", "Actual Age"), snap.fitnessAgeDetail.chronologicalAge > 0 ? tr("\(snap.fitnessAgeDetail.chronologicalAge) 岁", "\(snap.fitnessAgeDetail.chronologicalAge) yrs") : "--")
+                    miniMetric(tr("可达成目标", "Achievable"), tr("\(snap.fitnessAgeDetail.achievableAgeText) 岁", "\(snap.fitnessAgeDetail.achievableAgeText) yrs"))
                 }
                 HStack {
-                    miniMetric("关联 BMI", snap.fitnessAgeDetail.bmi.map { String(format: "%.1f", $0) } ?? snap.bodyComposition.bmiValueText)
-                    miniMetric("静息心率基线", "\(snap.fitnessAgeDetail.rhr ?? snap.heartRate.sevenDayRestingAvgBPM) bpm")
+                    miniMetric(tr("关联 BMI", "Linked BMI"), snap.fitnessAgeDetail.bmi.map { String(format: "%.1f", $0) } ?? snap.bodyComposition.bmiValueText)
+                    miniMetric(tr("静息心率基线", "Resting HR"), "\(snap.fitnessAgeDetail.rhr ?? snap.heartRate.sevenDayRestingAvgBPM) bpm")
                 }
             }
             .carbonCard()
@@ -893,18 +943,18 @@ struct MetricHistoryDetailView: View {
         case .trainingLoad:
             VStack(alignment: .leading, spacing: CarbonTheme.Spacing.md) {
                 HStack {
-                    Text("短期/长期负荷与有氧结构")
+                    Text(tr("短期/长期负荷与有氧结构", "Acute/Chronic Load & Focus"))
                         .font(CarbonTheme.Typography.titleMd)
                         .foregroundStyle(CarbonTheme.onSurface)
                     Spacer()
-                    Text(snap.trainingStatus.statusLabel)
+                    Text(tl(snap.trainingStatus.statusLabel))
                         .font(CarbonTheme.Typography.labelSm)
                         .foregroundStyle(CarbonTheme.secondary)
                 }
                 HStack {
-                    miniMetric("7日短期负荷", "\(snap.trainingStatus.sevenDayLoad)")
-                    miniMetric("28日长期负荷", "\(snap.trainingStatus.chronicLoad)")
-                    miniMetric("ACWR 负荷比", snap.trainingStatus.acwrPreciseText)
+                    miniMetric(tr("7日短期负荷", "7D Acute"), "\(snap.trainingStatus.sevenDayLoad)")
+                    miniMetric(tr("28日长期负荷", "28D Chronic"), "\(snap.trainingStatus.chronicLoad)")
+                    miniMetric(tr("ACWR 负荷比", "ACWR Ratio"), snap.trainingStatus.acwrPreciseText)
                 }
                 AnimatedSegmentedBar(
                     segments: [
@@ -922,14 +972,21 @@ struct MetricHistoryDetailView: View {
 
         case .spo2:
             VStack(alignment: .leading, spacing: CarbonTheme.Spacing.md) {
-                HStack {
-                    Text("今日连续呼吸与血氧饱和度")
+                HStack(spacing: 8) {
+                    Text(tr("今日连续呼吸与血氧", "Respiration & Pulse Ox"))
                         .font(CarbonTheme.Typography.titleMd)
                         .foregroundStyle(CarbonTheme.onSurface)
-                    Spacer()
-                    Text("平均 \(snap.spo2Respiration.averageSpO2)%")
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.85)
+                        .layoutPriority(1)
+                    Spacer(minLength: 4)
+                    Text(tr("平均 \(snap.spo2Respiration.averageSpO2)%", "Avg \(snap.spo2Respiration.averageSpO2)%"))
                         .font(CarbonTheme.Typography.monoSm)
+                        .lineLimit(1)
                         .foregroundStyle(CarbonTheme.secondary)
+                    TelemetryChartExpandButton(accessibilityTitle: tr("横屏查看今日连续呼吸与血氧", "Expand Respiration & Pulse Ox")) {
+                        openMetricLandscape(range: .today)
+                    }
                 }
                 TelemetryCurveCanvas(
                     series: [
@@ -937,7 +994,7 @@ struct MetricHistoryDetailView: View {
                             values: snap.spo2Respiration.respirationSeries,
                             color: CarbonTheme.secondary,
                             lineWidth: 2.4,
-                            unitSuffix: "次/分",
+                            unitSuffix: tr("次/分", "brpm"),
                             showAreaFill: true
                         ),
                     ],
@@ -948,10 +1005,10 @@ struct MetricHistoryDetailView: View {
                 .frame(height: 136)
 
                 HStack {
-                    miniMetric("睡眠血氧", "\(snap.spo2Respiration.sleepSpO2)%")
-                    miniMetric("最低血氧", "\(snap.spo2Respiration.lowestSpO2)%")
-                    miniMetric("睡眠呼吸", String(format: "%.1f 次/分", snap.spo2Respiration.sleepRespiration))
-                    miniMetric("日间呼吸", String(format: "%.1f 次/分", snap.spo2Respiration.wakingRespiration))
+                    miniMetric(tr("睡眠血氧", "Sleep SpO2"), "\(snap.spo2Respiration.sleepSpO2)%")
+                    miniMetric(tr("最低血氧", "Low SpO2"), "\(snap.spo2Respiration.lowestSpO2)%")
+                    miniMetric(tr("睡眠呼吸", "Sleep Resp"), tr(String(format: "%.1f 次/分", snap.spo2Respiration.sleepRespiration), String(format: "%.1f brpm", snap.spo2Respiration.sleepRespiration)))
+                    miniMetric(tr("日间呼吸", "Awake Resp"), tr(String(format: "%.1f 次/分", snap.spo2Respiration.wakingRespiration), String(format: "%.1f brpm", snap.spo2Respiration.wakingRespiration)))
                 }
             }
             .carbonCard()
@@ -959,7 +1016,7 @@ struct MetricHistoryDetailView: View {
         case .hydration:
             VStack(alignment: .leading, spacing: CarbonTheme.Spacing.md) {
                 HStack {
-                    Text("今日饮水打卡与出汗估算")
+                    Text(tr("今日饮水打卡与出汗估算", "Today Hydration & Sweat Loss"))
                         .font(CarbonTheme.Typography.titleMd)
                         .foregroundStyle(CarbonTheme.onSurface)
                     Spacer()
@@ -991,9 +1048,9 @@ struct MetricHistoryDetailView: View {
                     }
                 }
                 HStack {
-                    miniMetric("已摄入升数", snap.hydration.formattedIntakeLiters)
-                    miniMetric("目标完成度", "\(Int((snap.hydration.progress * 100).rounded()))%")
-                    miniMetric("运动汗液流失", "\(snap.hydration.sweatLossML) ml")
+                    miniMetric(tr("已摄入升数", "Intake (L)"), snap.hydration.formattedIntakeLiters)
+                    miniMetric(tr("目标完成度", "Progress"), "\(Int((snap.hydration.progress * 100).rounded()))%")
+                    miniMetric(tr("运动汗液流失", "Est. Sweat"), "\(snap.hydration.sweatLossML) ml")
                 }
             }
             .carbonCard()
@@ -1021,11 +1078,11 @@ struct MetricHistoryDetailView: View {
         let recent = Array(dataset.points.suffix(12).reversed())
         return VStack(alignment: .leading, spacing: CarbonTheme.Spacing.sm) {
             HStack {
-                Text("周期采样明细")
+                Text(tr("周期采样明细", "Recent Records"))
                     .font(CarbonTheme.Typography.titleMd)
                     .foregroundStyle(CarbonTheme.onSurface)
                 Spacer()
-                Text("最近 \(recent.count) 条")
+                Text(tr("最近 \(recent.count) 条", "Latest \(recent.count)"))
                     .font(CarbonTheme.Typography.bodySm)
                     .foregroundStyle(CarbonTheme.onSurfaceVariant)
             }
@@ -1036,7 +1093,7 @@ struct MetricHistoryDetailView: View {
                         .font(CarbonTheme.Typography.monoSm)
                         .foregroundStyle(CarbonTheme.onSurfaceVariant)
                     Spacer()
-                    Text(pt.summaryText.components(separatedBy: " · ").dropFirst().joined(separator: " · "))
+                    Text(tl(pt.summaryText.components(separatedBy: " · ").dropFirst().joined(separator: " · ")))
                         .font(CarbonTheme.Typography.monoSm)
                         .monospacedDigit()
                         .foregroundStyle(CarbonTheme.onSurface)
@@ -1090,10 +1147,26 @@ struct MetricDateTrendCanvas: View {
     let primaryColor: Color
     let secondaryColor: Color
     var showPointMarkers: Bool = true
+    var animateInitialReveal: Bool = true
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var revealProgress: CGFloat = 0
+    @State private var revealProgress: CGFloat
     @State private var scrubIndex: Int? = nil
+
+    init(
+        points: [MetricTrendPoint],
+        primaryColor: Color,
+        secondaryColor: Color,
+        showPointMarkers: Bool = true,
+        animateInitialReveal: Bool = true
+    ) {
+        self.points = points
+        self.primaryColor = primaryColor
+        self.secondaryColor = secondaryColor
+        self.showPointMarkers = showPointMarkers
+        self.animateInitialReveal = animateInitialReveal
+        self._revealProgress = State(initialValue: animateInitialReveal ? 0.0 : 1.0)
+    }
 
     var body: some View {
         let allValues: [Double] = points.flatMap { pt -> [Double] in
@@ -1123,9 +1196,12 @@ struct MetricDateTrendCanvas: View {
                 Canvas { context, size in
                     let plotW = max(1, size.width - padLeft - padRight)
                     let plotH = max(1, size.height - padTop - padBottom)
+                    let isExpanded = size.width >= 520 || size.height >= 215
+                    let vSegments = isExpanded ? 8 : 4
+                    let axisFontSize: CGFloat = isExpanded ? 10.5 : 9.5
 
-                    for idx in 1...3 {
-                        let x = padLeft + plotW * CGFloat(idx) / 4.0
+                    for idx in 1..<vSegments {
+                        let x = padLeft + plotW * CGFloat(idx) / CGFloat(vSegments)
                         var vLine = Path()
                         vLine.move(to: CGPoint(x: x, y: padTop))
                         vLine.addLine(to: CGPoint(x: x, y: padTop + plotH))
@@ -1136,8 +1212,9 @@ struct MetricDateTrendCanvas: View {
                         )
                     }
 
-                    // 4 Horizontal Y-gridlines & Left Y-Axis annotations
-                    for frac in [0.0, 1.0 / 3.0, 2.0 / 3.0, 1.0] {
+                    // Horizontal Y-gridlines & Left Y-Axis annotations
+                    let yFractions: [Double] = isExpanded ? [0.0, 0.25, 0.5, 0.75, 1.0] : [0.0, 1.0 / 3.0, 2.0 / 3.0, 1.0]
+                    for frac in yFractions {
                         let y = padTop + plotH * CGFloat(1.0 - frac)
                         var hLine = Path()
                         hLine.move(to: CGPoint(x: padLeft, y: y))
@@ -1151,7 +1228,7 @@ struct MetricDateTrendCanvas: View {
                         let tickStr = Self.formatYAxisValue(tickVal, ySpan: ySpan)
                         context.draw(
                             Text(tickStr)
-                                .font(.system(size: 9.5, weight: .semibold, design: .monospaced))
+                                .font(.system(size: axisFontSize, weight: .semibold, design: .monospaced))
                                 .foregroundStyle(CarbonTheme.onSurfaceVariant),
                             at: CGPoint(x: padLeft - 6, y: y),
                             anchor: .trailing
@@ -1159,7 +1236,7 @@ struct MetricDateTrendCanvas: View {
                     }
 
                     // Bottom X-Axis date annotations aligned with plot coordinates
-                    let tickIndices = Self.makeXAxisIndices(points: points)
+                    let tickIndices = Self.makeXAxisIndices(points: points, isExpanded: isExpanded)
                     for (pos, ptIdx) in tickIndices.enumerated() {
                         let xProgress = points.count <= 1 ? 0.5 : CGFloat(ptIdx) / CGFloat(points.count - 1)
                         let x = padLeft + xProgress * plotW
@@ -1173,8 +1250,8 @@ struct MetricDateTrendCanvas: View {
                             .center
                         }
                         context.draw(
-                            Text(points[ptIdx].dateLabel)
-                                .font(.system(size: 9.5, weight: .medium, design: .monospaced))
+                            Text(tl(points[ptIdx].dateLabel))
+                                .font(.system(size: axisFontSize, weight: .medium, design: .monospaced))
                                 .foregroundStyle(CarbonTheme.onSurfaceVariant),
                             at: CGPoint(x: x, y: size.height - 9),
                             anchor: anchor
@@ -1257,10 +1334,7 @@ struct MetricDateTrendCanvas: View {
                         }
                     }
                 }
-                .mask(alignment: .leading) {
-                    Rectangle()
-                        .scaleEffect(x: revealProgress, y: 1.0, anchor: .leading)
-                }
+                .clipShape(HorizontalRevealClipShape(progress: revealProgress))
 
                 // Layer 3: Active Scrub Crosshair & Halo Dot
                 if let sIdx = scrubIndex, sIdx >= 0, sIdx < points.count {
@@ -1283,7 +1357,7 @@ struct MetricDateTrendCanvas: View {
                         context.fill(Path(ellipseIn: CGRect(x: activePt.x - 3.5, y: activePt.y - 3.5, width: 7, height: 7)), with: .color(primaryColor))
                     }
 
-                    Text(points[sIdx].summaryText)
+                    Text(tl(points[sIdx].summaryText))
                         .font(.system(size: 11, weight: .bold, design: .monospaced))
                         .monospacedDigit()
                         .foregroundStyle(CarbonTheme.onSurface)
@@ -1323,7 +1397,8 @@ struct MetricDateTrendCanvas: View {
                 .strokeBorder(scrubIndex != nil ? CarbonTheme.primary.opacity(0.6) : CarbonTheme.outlineVariant, lineWidth: 1)
         }
         .task {
-            if reduceMotion {
+            guard revealProgress < 1.0 else { return }
+            if reduceMotion || !animateInitialReveal {
                 revealProgress = 1.0
                 return
             }
@@ -1348,13 +1423,14 @@ struct MetricDateTrendCanvas: View {
         return "\(Int(value.rounded()))"
     }
 
-    private static func makeXAxisIndices(points: [MetricTrendPoint]) -> [Int] {
+    nonisolated static func makeXAxisIndices(points: [MetricTrendPoint], isExpanded: Bool = false) -> [Int] {
         guard !points.isEmpty else { return [] }
-        if points.count <= 4 {
+        let maxDirect = isExpanded ? 7 : 4
+        if points.count <= maxDirect {
             return Array(0..<points.count)
         }
         let hasLongLabels = (points.first?.dateLabel.count ?? 0) >= 7
-        let targetTicks = hasLongLabels ? 4 : 5
+        let targetTicks = isExpanded ? (hasLongLabels ? 6 : 7) : (hasLongLabels ? 4 : 5)
         let step = Double(points.count - 1) / Double(targetTicks - 1)
         var out: [Int] = []
         for i in 0..<targetTicks {
@@ -1386,10 +1462,10 @@ struct WeightGoalEditorSheet: View {
     private var gapFromCurrentText: String? {
         guard let cur = currentWeightKg, cur > 20 else { return nil }
         let diff = ((selectedGoalKg - cur) * 10).rounded() / 10.0
-        if abs(diff) < 0.05 { return "与当前体重一致" }
+        if abs(diff) < 0.05 { return tr("与当前体重一致", "Matches current weight") }
         return diff < 0
-            ? String(format: "距目标还需减重 %.1f kg", abs(diff))
-            : String(format: "距目标还需增重 %.1f kg", diff)
+            ? tr(String(format: "距目标还需减重 %.1f kg", abs(diff)), String(format: "%.1f kg to lose", abs(diff)))
+            : tr(String(format: "距目标还需增重 %.1f kg", diff), String(format: "%.1f kg to gain", diff))
     }
 
     private var targetBMIText: String? {
@@ -1398,7 +1474,7 @@ struct WeightGoalEditorSheet: View {
         else { return nil }
         let heightSq = cur / bmi
         guard heightSq > 1.0 else { return nil }
-        return String(format: "目标 BMI %.1f", selectedGoalKg / heightSq)
+        return tr(String(format: "目标 BMI %.1f", selectedGoalKg / heightSq), String(format: "Goal BMI %.1f", selectedGoalKg / heightSq))
     }
 
     var body: some View {
@@ -1432,7 +1508,7 @@ struct WeightGoalEditorSheet: View {
 
                 HStack(spacing: 6) {
                     Spacer(minLength: 0)
-                    Picker("目标整数公斤", selection: $intKg) {
+                    Picker(tr("目标整数公斤", "Goal Kilograms"), selection: $intKg) {
                         ForEach(30...200, id: \.self) { kg in
                             Text("\(kg)")
                                 .font(.system(size: 23, weight: .semibold, design: .rounded))
@@ -1449,7 +1525,7 @@ struct WeightGoalEditorSheet: View {
                         .font(.system(size: 26, weight: .heavy, design: .rounded))
                         .foregroundStyle(CarbonTheme.secondary)
 
-                    Picker("目标小数公斤", selection: $decTenth) {
+                    Picker(tr("目标小数公斤", "Goal Tenths"), selection: $decTenth) {
                         ForEach(0...9, id: \.self) { tenth in
                             Text("\(tenth)")
                                 .font(.system(size: 23, weight: .semibold, design: .rounded))
@@ -1492,7 +1568,7 @@ struct WeightGoalEditorSheet: View {
                     HStack(spacing: 6) {
                         Image(systemName: "target")
                             .font(.system(size: 15, weight: .bold))
-                        Text("保存目标并同步至佳明中国")
+                        Text(tr("保存目标并同步至\(store.activeGarminRegion.displayName)", "Save & Sync Goal to \(store.activeGarminRegion.displayName)"))
                             .font(CarbonTheme.Typography.labelLg)
                     }
                     .foregroundStyle(CarbonTheme.onPrimary)
@@ -1509,7 +1585,7 @@ struct WeightGoalEditorSheet: View {
                             dismiss()
                         }
                     } label: {
-                        Text("清除当前目标体重")
+                        Text(tr("清除当前目标体重", "Clear Goal Weight"))
                             .font(CarbonTheme.Typography.labelSm)
                             .foregroundStyle(CarbonTheme.onSurfaceVariant)
                     }
@@ -1520,11 +1596,11 @@ struct WeightGoalEditorSheet: View {
             .padding(.bottom, 12)
             .frame(maxHeight: .infinity, alignment: .top)
             .background(CarbonTheme.surface.ignoresSafeArea())
-            .navigationTitle("设定目标体重")
+            .navigationTitle(tr("设定目标体重", "Set Goal Weight"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
-                    Button("取消") { dismiss() }
+                    Button(tr("取消", "Cancel")) { dismiss() }
                         .foregroundStyle(CarbonTheme.primary)
                 }
             }
@@ -1568,7 +1644,10 @@ struct StepGoalEditorSheet: View {
     private let presets = [6000, 8000, 10000, 12000, 15000]
 
     private var estimatedKmText: String {
-        String(format: "约 %.1f km 步行距离", Double(draftGoal) * 0.00075)
+        tr(
+            String(format: "约 %.1f km 步行距离", Double(draftGoal) * 0.00075),
+            String(format: "≈ %.1f km walking distance", Double(draftGoal) * 0.00075)
+        )
     }
 
     var body: some View {
@@ -1580,7 +1659,7 @@ struct StepGoalEditorSheet: View {
                             .font(Font(UIFont.monospacedSystemFont(ofSize: 38, weight: .bold)))
                             .contentTransition(.numericText())
                             .foregroundStyle(CarbonTheme.primary)
-                        Text("步 / 天")
+                        Text(tr("步 / 天", "steps / day"))
                             .font(CarbonTheme.Typography.titleMd)
                             .foregroundStyle(CarbonTheme.onSurfaceVariant)
                     }
@@ -1630,7 +1709,7 @@ struct StepGoalEditorSheet: View {
                     HStack(spacing: 6) {
                         Image(systemName: "target")
                             .font(.system(size: 15, weight: .bold))
-                        Text("保存目标并同步至佳明中国")
+                        Text(tr("保存目标并同步至\(store.activeGarminRegion.displayName)", "Save & Sync Goal to \(store.activeGarminRegion.displayName)"))
                             .font(CarbonTheme.Typography.labelLg)
                     }
                     .foregroundStyle(CarbonTheme.onPrimary)
@@ -1643,11 +1722,11 @@ struct StepGoalEditorSheet: View {
             .padding(.horizontal, CarbonTheme.Spacing.pageMargin)
             .padding(.bottom, 16)
             .background(CarbonTheme.surface.ignoresSafeArea())
-            .navigationTitle("设定每日步数目标")
+            .navigationTitle(tr("设定每日步数目标", "Daily Step Goal"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
-                    Button("取消") { dismiss() }
+                    Button(tr("取消", "Cancel")) { dismiss() }
                         .foregroundStyle(CarbonTheme.primary)
                 }
             }

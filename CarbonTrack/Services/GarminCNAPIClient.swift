@@ -6,9 +6,11 @@ enum GarminCNAPIClient {
     private static let logger = Logger(subsystem: Bundle.main.bundleIdentifier ?? "com.beace.carbontrack", category: "GarminCNAPI")
 
     private static func baseGateway(for session: GarminCNSession) -> String {
-        session.usePersonalAPIGateway
-            ? "https://personal.connectapi.garmin.cn"
-            : "https://connectapi.garmin.cn"
+        session.apiGateway
+    }
+
+    nonisolated static func diBackendHost(forGateway gateway: String) -> String {
+        gateway.contains("garmin.com") ? "connectapi.garmin.com" : "connectapi.garmin.cn"
     }
 
     // MARK: - Full Daily + 9-Card Overview + Activities Dashboard Sync
@@ -30,7 +32,7 @@ enum GarminCNAPIClient {
             gateway: gateway,
             token: session.accessToken
         ) {
-            let parsedProfile = parseSocialProfile(profile)
+            let parsedProfile = parseSocialProfile(profile, region: session.region)
             session.displayName = parsedProfile.displayName ?? session.displayName
             session.fullName = parsedProfile.fullName ?? session.fullName ?? session.displayName
             session.avatarURL = parsedProfile.avatarURL ?? session.avatarURL
@@ -55,7 +57,7 @@ enum GarminCNAPIClient {
                token: session.accessToken
            )
         {
-            let parsedScoped = parseSocialProfile(scopedProfile)
+            let parsedScoped = parseSocialProfile(scopedProfile, region: session.region)
             session.userLevel = parsedScoped.userLevel ?? session.userLevel
             session.userPoint = parsedScoped.userPoint ?? session.userPoint
             session.levelPointThreshold = parsedScoped.levelPointThreshold ?? session.levelPointThreshold
@@ -127,7 +129,11 @@ enum GarminCNAPIClient {
         async let prsData = prsPath != nil ? getDataOptional(path: prsPath!, gateway: gateway, token: accessToken) : nil
         async let badgesData = getDataOptional(path: "/badge-service/badge/earned", gateway: gateway, token: accessToken)
         async let workoutsData = getDataOptional(path: "/workout-service/workouts?start=0&limit=25", gateway: gateway, token: accessToken)
-        async let avatarImageBytes = downloadAvatarImageData(urlString: avatarURLString, accessToken: accessToken)
+        async let avatarImageBytes = downloadAvatarImageData(
+            urlString: avatarURLString,
+            accessToken: accessToken,
+            region: session.region
+        )
 
         let (
             dDevices,
@@ -1652,7 +1658,10 @@ enum GarminCNAPIClient {
 
     // MARK: - Sub-Parsers
 
-    nonisolated static func parseSocialProfile(_ profile: [String: Any]) -> (
+    nonisolated static func parseSocialProfile(
+        _ profile: [String: Any],
+        region: GarminRegion = .china
+    ) -> (
         displayName: String?,
         fullName: String?,
         avatarURL: String?,
@@ -1682,7 +1691,7 @@ enum GarminCNAPIClient {
         return (
             displayName,
             fullName,
-            normalizeAvatarURL(rawAvatar),
+            normalizeAvatarURL(rawAvatar, region: region),
             userLevel,
             userPoint,
             levelPointThreshold,
@@ -1690,20 +1699,24 @@ enum GarminCNAPIClient {
         )
     }
 
-    nonisolated static func normalizeAvatarURL(_ rawURL: String?) -> String? {
+    nonisolated static func normalizeAvatarURL(_ rawURL: String?, region: GarminRegion = .china) -> String? {
         guard let raw = rawURL?.trimmingCharacters(in: .whitespacesAndNewlines), !raw.isEmpty else {
             return nil
         }
         if raw.hasPrefix("//") { return "https:" + raw }
-        if raw.hasPrefix("/") { return "https://connect.garmin.cn" + raw }
+        if raw.hasPrefix("/") { return region.connectWebOrigin + raw }
         if raw.hasPrefix("http://") { return "https://" + raw.dropFirst("http://".count) }
         return raw
     }
 
-    nonisolated private static func downloadAvatarImageData(urlString: String?, accessToken: String) async -> Data? {
+    nonisolated private static func downloadAvatarImageData(
+        urlString: String?,
+        accessToken: String,
+        region: GarminRegion = .china
+    ) async -> Data? {
         guard let urlString, let url = URL(string: urlString) else { return nil }
         let host = (url.host ?? "").lowercased()
-        let preferBearerFirst = host.hasSuffix("garmin.cn")
+        let preferBearerFirst = host.hasSuffix("garmin.cn") || host.hasSuffix("garmin.com")
 
         for attachBearer in [preferBearerFirst, !preferBearerFirst] {
             var request = URLRequest(url: url)
@@ -1713,7 +1726,7 @@ enum GarminCNAPIClient {
             request.setValue("GCM-iOS-5.7.2", forHTTPHeaderField: "User-Agent")
             if attachBearer {
                 request.setValue("Bearer \(accessToken)", forHTTPHeaderField: "Authorization")
-                request.setValue("connectapi.garmin.cn", forHTTPHeaderField: "DI-Backend")
+                request.setValue(region.connectAPIHost, forHTTPHeaderField: "DI-Backend")
             }
             if let (data, response) = try? await URLSession.shared.data(for: request),
                let http = response as? HTTPURLResponse,
@@ -1730,7 +1743,7 @@ enum GarminCNAPIClient {
     nonisolated private static func parseDeviceLabel(_ devicesAny: Any?) -> (code: String, chip: String) {
         let list = (devicesAny as? [[String: Any]]) ?? []
         guard let primary = list.first(where: { ($0["primaryActivityTrackerIndicator"] as? Bool) == true }) ?? list.first else {
-            return ("Garmin", "佳明中国")
+            return ("Garmin", tr("佳明手表", "Garmin"))
         }
         let rawName = GarminJSON.string(primary["productDisplayName"])
             ?? GarminJSON.string(primary["deviceTypeSimpleName"])
@@ -2645,6 +2658,17 @@ enum GarminCNAPIClient {
 
         let activations = MuscleMapMapper.computeActivations(from: muscleInputs)
         let zones = parseHRZones(zonesAny, includeZ5: false)
+        let formattedVolume = totalVolumeKg > 0
+            ? "\(GarminFormatter.groupedInteger(Int(totalVolumeKg.rounded()))) kg"
+            : "自重训练"
+        let strengthSummaryLine: String = if aeroTE >= 0.5 {
+            String(format: "有氧 TE %.1f · %d kcal", aeroTE, calories)
+        } else if calories > 0 {
+            "抗阻消耗 \(calories) kcal · 容量 \(formattedVolume)"
+        } else {
+            "总容量 \(formattedVolume)"
+        }
+        let strengthBenefit = aeroTE >= 2.0 ? benefit : "肌力与抗阻容量"
         return StrengthActivityDetail(
             activityID: activityID,
             title: title,
@@ -2652,10 +2676,10 @@ enum GarminCNAPIClient {
             durationBadgeText: GarminFormatter.mmss(seconds: durationSec),
             activeSetsText: "\(activeCount) 组",
             totalRepsText: "\(totalReps) 次",
-            totalVolumeText: totalVolumeKg > 0 ? String(format: "%.0f kg", totalVolumeKg) : "自重训练",
+            totalVolumeText: formattedVolume,
             avgHRText: avgHR > 0 ? "\(avgHR) bpm" : "--",
-            teAndCaloriesText: String(format: "有氧 TE %.1f · %d kcal", aeroTE, calories),
-            primaryBenefitText: benefit,
+            teAndCaloriesText: strengthSummaryLine,
+            primaryBenefitText: strengthBenefit,
             weightStatusNote: anyNonZeroWeight ? "点击任意组可修改器械负重与次数并同步佳明" : "表端未填重量 · 点击任意组可直接补录器械重量",
             workDurationText: "做功 \(GarminFormatter.mmss(seconds: workSecTotal))",
             muscleActivations: activations,
@@ -2766,7 +2790,7 @@ enum GarminCNAPIClient {
         )
         request.httpMethod = "GET"
         request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
-        request.setValue("connectapi.garmin.cn", forHTTPHeaderField: "DI-Backend")
+        request.setValue(diBackendHost(forGateway: gateway), forHTTPHeaderField: "DI-Backend")
         request.setValue("application/json", forHTTPHeaderField: "Accept")
         request.setValue("GCM-iOS-5.7.2", forHTTPHeaderField: "User-Agent")
         request.setValue("no-cache, no-store", forHTTPHeaderField: "Cache-Control")

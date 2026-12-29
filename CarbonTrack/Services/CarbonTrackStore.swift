@@ -10,11 +10,29 @@ final class CarbonTrackStore {
     var snapshot: TelemetrySnapshot
     var session: GarminCNSession?
     var appearanceMode: CarbonAppearanceMode
+    var languageMode: CarbonLanguageMode
+    var resolvedLanguage: CarbonLanguage
+    var selectedLoginRegion: GarminRegion
     let bleHeartRate = GarminBLEHeartRateService()
     var isSyncing: Bool = false
     var isLoadingActivityDetail: Bool = false
     var lastSyncErrorMessage: String?
     var isShowingSyncSheet: Bool = false
+    var activeLandscapeChartSpec: TelemetryLandscapeChartSpec? = nil
+
+    func presentLandscapeChart(_ spec: TelemetryLandscapeChartSpec) {
+        withAnimation(.spring(response: 0.28, dampingFraction: 1.0)) {
+            activeLandscapeChartSpec = spec
+        }
+    }
+
+    func dismissLandscapeChart() {
+        withAnimation(.spring(response: 0.24, dampingFraction: 1.0)) {
+            activeLandscapeChartSpec = nil
+        }
+    }
+
+    private static let loginRegionDefaultsKey = "carbontrack.garmin_region_v1"
 
     var trendCache: [String: MetricTrendDataset] = [:]
     var trendEntries: [String: CachedTrendEntry] = [:]
@@ -31,8 +49,24 @@ final class CarbonTrackStore {
     private var iCloudPersistTask: Task<Void, Never>?
 
     init() {
+        let savedLangMode = CarbonLanguageController.loadSavedMode()
+        let initialLang = CarbonLanguageController.resolve(mode: savedLangMode)
+        CarbonLanguageController.setCurrent(initialLang)
+        self.languageMode = savedLangMode
+        self.resolvedLanguage = initialLang
+
         let savedSession = KeychainVault.loadSession()
         self.session = savedSession
+        if let activeReg = savedSession?.region {
+            self.selectedLoginRegion = activeReg
+        } else if let rawReg = UserDefaults.standard.string(forKey: Self.loginRegionDefaultsKey),
+                  let savedReg = GarminRegion(rawValue: rawReg)
+        {
+            self.selectedLoginRegion = savedReg
+        } else {
+            self.selectedLoginRegion = initialLang == .zhHans ? .china : .global
+        }
+
         self.appearanceMode = CarbonAppearanceController.loadSavedMode()
         if var cached = Self.loadCachedSnapshot() {
             if cached.userLevel == nil {
@@ -62,9 +96,17 @@ final class CarbonTrackStore {
     }
 
     private var activeAccountKey: String {
-        if let d = session?.displayName, !d.isEmpty { return d }
-        if let f = session?.fullName, !f.isEmpty { return f }
-        return snapshot.isDemoData ? "demo" : snapshot.userFullName
+        let base: String = if let d = session?.displayName, !d.isEmpty {
+            d
+        } else if let f = session?.fullName, !f.isEmpty {
+            f
+        } else {
+            snapshot.isDemoData ? "demo" : snapshot.userFullName
+        }
+        if let reg = session?.region, reg == .global {
+            return "global:\(base)"
+        }
+        return base
     }
 
     var cachedTrendCount: Int {
@@ -88,6 +130,35 @@ final class CarbonTrackStore {
         session != nil
     }
 
+    var activeGarminRegion: GarminRegion {
+        session?.region ?? selectedLoginRegion
+    }
+
+    func setLoginRegion(_ region: GarminRegion) {
+        guard selectedLoginRegion != region else { return }
+        CarbonHaptics.selection()
+        withAnimation(CarbonTheme.Motion.stateChange) {
+            selectedLoginRegion = region
+        }
+        UserDefaults.standard.set(region.rawValue, forKey: Self.loginRegionDefaultsKey)
+    }
+
+    func setLanguageMode(_ mode: CarbonLanguageMode) {
+        let nextResolved = CarbonLanguageController.resolve(mode: mode)
+        CarbonHaptics.selection()
+        CarbonLanguageController.persistMode(mode)
+        CarbonLanguageController.setCurrent(nextResolved)
+        withAnimation(CarbonTheme.Motion.stateChange) {
+            languageMode = mode
+            resolvedLanguage = nextResolved
+            if snapshot.isDemoData {
+                snapshot = DemoTelemetryData.makeSnapshot()
+                trendCache.removeAll()
+                calendarCache.removeAll()
+            }
+        }
+    }
+
     func setAppearanceMode(_ mode: CarbonAppearanceMode) {
         guard appearanceMode != mode else { return }
         CarbonHaptics.selection()
@@ -99,39 +170,44 @@ final class CarbonTrackStore {
     }
 
     var headerSyncSubtitle: String {
+        let regionName = activeGarminRegion.displayName
         if isSyncing {
-            return "佳明中国 · 正在拉取最新云端遥测..."
+            return tr("\(regionName) · 正在拉取最新云端遥测...", "\(regionName) · Syncing cloud telemetry...")
         }
         if isConnectedToGarminCN && !snapshot.isDemoData {
             let mins = max(0, Int(Date().timeIntervalSince(snapshot.lastUpdated) / 60))
             let pullText: String = if mins == 0 {
-                "刚刚同步"
+                tr("刚刚同步", "Synced just now")
             } else if mins < 60 {
-                "\(mins)分钟前"
+                tr("\(mins)分钟前", "\(mins)m ago")
             } else {
-                "\(mins / 60)小时前"
+                tr("\(mins / 60)小时前", "\(mins / 60)h ago")
             }
             if let watchClock = snapshot.watchLastSyncTimeText, !watchClock.isEmpty {
-                return "\(pullText) · 表端上传 \(watchClock)"
+                return tr("\(pullText) · 表端上传 \(watchClock)", "\(pullText) · Watch \(watchClock)")
             }
-            return "佳明中国 · \(pullText)"
+            return "\(regionName) · \(pullText)"
         }
-        return "演示模式 · 点击连接佳明"
+        return tr("演示模式 · 点击连接佳明", "Demo Mode · Tap to connect Garmin")
     }
 
     // MARK: - Authentication Actions
 
     func connectWithServiceTicket(
         _ rawTicket: String,
+        region: GarminRegion? = nil,
         onTokenExchanged: (() async -> Void)? = nil
     ) async throws {
+        let targetRegion = region ?? selectedLoginRegion
         lastSyncErrorMessage = nil
         isSyncing = true
         let newSession: GarminCNSession
         do {
-            newSession = try await GarminCNAuthService.exchangeServiceTicket(rawTicket)
+            newSession = try await GarminCNAuthService.exchangeServiceTicket(rawTicket, region: targetRegion)
             try KeychainVault.saveSession(newSession)
             self.session = newSession
+            self.selectedLoginRegion = targetRegion
+            UserDefaults.standard.set(targetRegion.rawValue, forKey: Self.loginRegionDefaultsKey)
             isSyncing = false
         } catch {
             isSyncing = false
@@ -148,15 +224,19 @@ final class CarbonTrackStore {
 
     func connectWithPersonalAPIKey(
         _ apiKey: String,
+        region: GarminRegion? = nil,
         onTokenExchanged: (() async -> Void)? = nil
     ) async throws {
+        let targetRegion = region ?? selectedLoginRegion
         lastSyncErrorMessage = nil
         isSyncing = true
         let newSession: GarminCNSession
         do {
-            newSession = try await GarminCNAuthService.exchangePersonalAPIKey(apiKey)
+            newSession = try await GarminCNAuthService.exchangePersonalAPIKey(apiKey, region: targetRegion)
             try KeychainVault.saveSession(newSession)
             self.session = newSession
+            self.selectedLoginRegion = targetRegion
+            UserDefaults.standard.set(targetRegion.rawValue, forKey: Self.loginRegionDefaultsKey)
             isSyncing = false
         } catch {
             isSyncing = false
@@ -173,22 +253,27 @@ final class CarbonTrackStore {
 
     func connectWithBearerToken(
         _ rawToken: String,
+        region: GarminRegion? = nil,
         onTokenExchanged: (() async -> Void)? = nil
     ) async throws {
+        let targetRegion = region ?? selectedLoginRegion
         let token = rawToken
             .trimmingCharacters(in: .whitespacesAndNewlines)
             .replacingOccurrences(of: "Bearer ", with: "")
         guard !token.isEmpty else {
-            throw GarminCNError.authenticationFailed("Bearer Token 不能为空")
+            throw GarminCNError.authenticationFailed(tr("Bearer Token 不能为空", "Bearer Token cannot be empty"))
         }
 
         let previousSession = session
         let manualSession = GarminCNSession(
+            region: targetRegion,
             authMethod: .manualBearer,
             accessToken: token
         )
         try KeychainVault.saveSession(manualSession)
         self.session = manualSession
+        self.selectedLoginRegion = targetRegion
+        UserDefaults.standard.set(targetRegion.rawValue, forKey: Self.loginRegionDefaultsKey)
 
         if let onTokenExchanged {
             await syncNow(silent: true)
@@ -196,6 +281,7 @@ final class CarbonTrackStore {
                 if let previousSession {
                     try? KeychainVault.saveSession(previousSession)
                     self.session = previousSession
+                    self.selectedLoginRegion = previousSession.region
                 } else {
                     KeychainVault.deleteSession()
                     self.session = nil
@@ -529,7 +615,7 @@ final class CarbonTrackStore {
     func unbindICloudDriveFolder() {
         TelemetryHistoryCacheStore.unbindICloudDriveFolder()
         iCloudStatus = TelemetryHistoryCacheStore.currentCloudStatus()
-        showTransientFeedback("已断开 iCloud Drive 同步目录（本地缓存已保留）")
+        showTransientFeedback(tr("已断开 iCloud Drive 同步目录（本地缓存已保留）", "Disconnected iCloud Drive folder (local cache kept)"))
     }
 
     func syncHistoryCacheWithICloud(silent: Bool = false) async {
@@ -547,9 +633,14 @@ final class CarbonTrackStore {
             if let err = result.status.lastError {
                 showTransientFeedback(err)
             } else if result.status.isCloudEnabled {
-                showTransientFeedback("已与 iCloud 合并同步（\(trendEntries.count) 条曲线 · \(persistedDailySummaries.count) 天记录）")
+                showTransientFeedback(
+                    tr(
+                        "已与 iCloud 合并同步（\(trendEntries.count) 条曲线 · \(persistedDailySummaries.count) 天记录）",
+                        "Merged with iCloud (\(trendEntries.count) curves · \(persistedDailySummaries.count) days)"
+                    )
+                )
             } else {
-                showTransientFeedback("本地历史缓存已保存")
+                showTransientFeedback(tr("本地历史缓存已保存", "Local history cache saved"))
             }
         }
     }
@@ -562,7 +653,7 @@ final class CarbonTrackStore {
         dailySummaryCache.removeAll()
         persistedDailySummaries.removeAll()
         TelemetryHistoryCacheStore.clearLocalArchive()
-        showTransientFeedback("已清理本地历史曲线缓存")
+        showTransientFeedback(tr("已清理本地历史曲线缓存", "Cleared local curve cache"))
     }
 
     private nonisolated static func runOffMainICloudSync(
@@ -653,14 +744,14 @@ final class CarbonTrackStore {
         if let currentSession = session, !snapshot.isDemoData {
             do {
                 try await GarminCNAPIClient.logHydrationToGarmin(addML: addML, session: currentSession)
-                showTransientFeedback("已同步佳明饮水 +\(addML) ml")
+                showTransientFeedback(tr("已同步佳明饮水 +\(addML) ml", "Synced +\(addML) ml hydration to Garmin"))
             } catch {
                 if !Self.isCancellation(error) {
-                    showTransientFeedback("已本地记录 +\(addML) ml（佳明云端稍后同步）")
+                    showTransientFeedback(tr("已本地记录 +\(addML) ml（佳明云端稍后同步）", "Logged +\(addML) ml locally"))
                 }
             }
         } else {
-            showTransientFeedback("已记录饮水 +\(addML) ml")
+            showTransientFeedback(tr("已记录饮水 +\(addML) ml", "Logged +\(addML) ml hydration"))
         }
     }
 
@@ -685,14 +776,19 @@ final class CarbonTrackStore {
             defer { isMutatingGarmin = false }
             do {
                 try await GarminCNAPIClient.logWeightToGarmin(weightKg: rounded, session: currentSession)
-                showTransientFeedback(String(format: "体重 %.1f kg 已同步至佳明中国", rounded))
+                showTransientFeedback(
+                    tr(
+                        String(format: "体重 %.1f kg 已同步至%@", rounded, currentSession.region.displayName),
+                        String(format: "Weight %.1f kg synced to %@", rounded, currentSession.region.displayName)
+                    )
+                )
             } catch {
                 if !Self.isCancellation(error) {
-                    showTransientFeedback(String(format: "已记录体重 %.1f kg", rounded))
+                    showTransientFeedback(tr(String(format: "已记录体重 %.1f kg", rounded), String(format: "Logged weight %.1f kg", rounded)))
                 }
             }
         } else {
-            showTransientFeedback(String(format: "已更新体重 %.1f kg", rounded))
+            showTransientFeedback(tr(String(format: "已更新体重 %.1f kg", rounded), String(format: "Updated weight %.1f kg", rounded)))
         }
     }
 
@@ -719,13 +815,18 @@ final class CarbonTrackStore {
                 snapshot.gearItems.insert(created, at: 0)
             }
             Self.saveCachedSnapshot(snapshot)
-            showTransientFeedback("新跑鞋「\(created.displayName)」已同步至佳明装备库")
+            showTransientFeedback(
+                tr(
+                    "新跑鞋「\(created.displayName)」已同步至\(currentSession.region.displayName)装备库",
+                    "Synced shoe \"\(created.displayName)\" to \(currentSession.region.displayName)"
+                )
+            )
             return
         }
 
         let localGear = GarminGearItem(
             id: UUID().uuidString.lowercased(),
-            brandName: brand.isEmpty ? "跑鞋" : brand,
+            brandName: brand.isEmpty ? tr("跑鞋", "Shoes") : brand,
             modelName: model.isEmpty ? nickname : model,
             displayName: nickname.isEmpty ? "\(brand) \(model)" : nickname,
             gearType: "SHOES",
@@ -739,7 +840,7 @@ final class CarbonTrackStore {
             snapshot.gearItems.insert(localGear, at: 0)
         }
         Self.saveCachedSnapshot(snapshot)
-        showTransientFeedback("已添加装备「\(localGear.displayName)」")
+        showTransientFeedback(tr("已添加装备「\(localGear.displayName)」", "Added gear \"\(localGear.displayName)\""))
     }
 
     func bindGear(_ gear: GarminGearItem, toActivityID activityID: String) async {
@@ -760,9 +861,9 @@ final class CarbonTrackStore {
                 activityID: activityID,
                 session: currentSession
             )
-            showTransientFeedback("已绑定装备：\(gear.displayName)")
+            showTransientFeedback(tr("已绑定装备：\(gear.displayName)", "Linked gear: \(gear.displayName)"))
         } else {
-            showTransientFeedback("已关联装备：\(gear.displayName)")
+            showTransientFeedback(tr("已关联装备：\(gear.displayName)", "Linked gear: \(gear.displayName)"))
         }
     }
 
@@ -791,9 +892,14 @@ final class CarbonTrackStore {
                 newName: clean,
                 session: currentSession
             )
-            showTransientFeedback("活动名称已同步至佳明中国")
+            showTransientFeedback(
+                tr(
+                    "活动名称已同步至\(currentSession.region.displayName)",
+                    "Activity name synced to \(currentSession.region.displayName)"
+                )
+            )
         } else {
-            showTransientFeedback("活动已重命名为「\(clean)」")
+            showTransientFeedback(tr("活动已重命名为「\(clean)」", "Renamed activity to \"\(clean)\""))
         }
     }
 
@@ -817,7 +923,7 @@ final class CarbonTrackStore {
             let totReps = detail.sets.reduce(0) { $0 + $1.repsCount }
             let totVol = detail.sets.reduce(0.0) { $0 + $1.weightKg * Double(max(1, $1.repsCount)) }
             detail.totalRepsText = "\(totReps) 次"
-            detail.totalVolumeText = totVol > 0 ? String(format: "%.0f kg", totVol) : "自重训练"
+            detail.totalVolumeText = totVol > 0 ? "\(GarminFormatter.groupedInteger(Int(totVol.rounded()))) kg" : "自重训练"
             detail.muscleActivations = MuscleMapMapper.computeActivations(
                 from: detail.sets.map { ("\($0.rawCategory) \($0.exerciseName)", $0.repsCount) }
             )
@@ -840,9 +946,19 @@ final class CarbonTrackStore {
                     snapshot.strengthDetailsByID[activityID]?.rawSetsJSONData = updatedRaw
                     Self.saveCachedSnapshot(snapshot)
                 }
-                showTransientFeedback("第 \(setItem.setNumberText) 组负重已同步至佳明中国")
+                showTransientFeedback(
+                    tr(
+                        "第 \(setItem.setNumberText) 组负重已同步至\(currentSession.region.displayName)",
+                        "Set \(setItem.setNumberText) synced to \(currentSession.region.displayName)"
+                    )
+                )
             } else {
-                showTransientFeedback("已更新 \(setItem.setNumberText) 负重与次数")
+                showTransientFeedback(
+                    tr(
+                        "已更新 \(setItem.setNumberText) 负重与次数",
+                        "Updated \(setItem.setNumberText) weight & reps"
+                    )
+                )
             }
         }
     }
@@ -890,7 +1006,12 @@ final class CarbonTrackStore {
                 snapshot.structuredWorkouts.insert(uploaded, at: 0)
             }
             Self.saveCachedSnapshot(snapshot)
-            showTransientFeedback("间歇课表已上传至佳明云端（手表同步后可用）")
+            showTransientFeedback(
+                tr(
+                    "间歇课表已上传至\(currentSession.region.displayName)云端（手表同步后可用）",
+                    "Workout uploaded to \(currentSession.region.displayName) (sync watch to load)"
+                )
+            )
             return
         }
 
@@ -898,15 +1019,21 @@ final class CarbonTrackStore {
             id: UUID().uuidString,
             name: draft.name,
             sportKey: "running",
-            estimatedDurationText: "\(draft.warmupMinutes + draft.cooldownMinutes + draft.repeatCount * 6) 分钟",
-            stepsSummaryText: "热身 \(draft.warmupMinutes)分 · \(draft.repeatCount)×(\(draft.intervalDistanceMeters)m @ \(draft.formattedTargetPace) + 休 \(draft.recoverySeconds)s) · 冷身 \(draft.cooldownMinutes)分",
+            estimatedDurationText: tr(
+                "\(draft.warmupMinutes + draft.cooldownMinutes + draft.repeatCount * 6) 分钟",
+                "\(draft.warmupMinutes + draft.cooldownMinutes + draft.repeatCount * 6) min"
+            ),
+            stepsSummaryText: tr(
+                "热身 \(draft.warmupMinutes)分 · \(draft.repeatCount)×(\(draft.intervalDistanceMeters)m @ \(draft.formattedTargetPace) + 休 \(draft.recoverySeconds)s) · 冷身 \(draft.cooldownMinutes)分",
+                "Warmup \(draft.warmupMinutes)m · \(draft.repeatCount)×(\(draft.intervalDistanceMeters)m @ \(draft.formattedTargetPace) + \(draft.recoverySeconds)s rec) · Cooldown \(draft.cooldownMinutes)m"
+            ),
             stepCount: 3
         )
         withAnimation(CarbonTheme.Motion.stateChange) {
             snapshot.structuredWorkouts.insert(local, at: 0)
         }
         Self.saveCachedSnapshot(snapshot)
-        showTransientFeedback("已创建课表「\(local.name)」")
+        showTransientFeedback(tr("已创建课表「\(local.name)」", "Created workout \"\(local.name)\""))
     }
 
     func scheduleWorkout(_ workout: StructuredWorkoutItem, on date: Date) async {
@@ -932,7 +1059,12 @@ final class CarbonTrackStore {
         let key = String(format: "%04d-%02d", yr, mo)
         calendarCache.removeValue(forKey: key)
         await ensureCalendarMonthLoaded(year: yr, month: mo, forceRefresh: true)
-        showTransientFeedback("已排入 \(dateISO) 日历，FR255 同步后自动提醒")
+        showTransientFeedback(
+            tr(
+                "已排入 \(dateISO) 日历，\(snapshot.deviceModelCode) 同步后自动提醒",
+                "Scheduled for \(dateISO) — sync \(snapshot.deviceModelCode) to load"
+            )
+        )
     }
 
     func updateDailyStepGoal(_ newGoal: Int) async {
@@ -953,14 +1085,29 @@ final class CarbonTrackStore {
             defer { isMutatingGarmin = false }
             do {
                 try await GarminCNAPIClient.updateDailyStepGoalOnGarmin(newGoal: clean, session: currentSession)
-                showTransientFeedback("每日步数目标 \(GarminFormatter.groupedInteger(clean)) 步已同步至佳明中国")
+                showTransientFeedback(
+                    tr(
+                        "每日步数目标 \(GarminFormatter.groupedInteger(clean)) 步已同步至\(currentSession.region.displayName)",
+                        "Daily step goal \(GarminFormatter.groupedInteger(clean)) synced to \(currentSession.region.displayName)"
+                    )
+                )
             } catch {
                 if !Self.isCancellation(error) {
-                    showTransientFeedback("已本地设定步数目标 \(GarminFormatter.groupedInteger(clean)) 步")
+                    showTransientFeedback(
+                        tr(
+                            "已本地设定步数目标 \(GarminFormatter.groupedInteger(clean)) 步",
+                            "Set local step goal to \(GarminFormatter.groupedInteger(clean))"
+                        )
+                    )
                 }
             }
         } else {
-            showTransientFeedback("每日步数目标已更新为 \(GarminFormatter.groupedInteger(clean)) 步")
+            showTransientFeedback(
+                tr(
+                    "每日步数目标已更新为 \(GarminFormatter.groupedInteger(clean)) 步",
+                    "Updated daily step goal to \(GarminFormatter.groupedInteger(clean))"
+                )
+            )
         }
     }
 
@@ -984,24 +1131,44 @@ final class CarbonTrackStore {
             do {
                 try await GarminCNAPIClient.updateWeightGoalOnGarmin(goalWeightKg: cleaned, session: currentSession)
                 if let cleaned {
-                    showTransientFeedback(String(format: "目标体重 %.1f kg 已同步至佳明中国", cleaned))
+                    showTransientFeedback(
+                        tr(
+                            String(format: "目标体重 %.1f kg 已同步至%@", cleaned, currentSession.region.displayName),
+                            String(format: "Goal weight %.1f kg synced to %@", cleaned, currentSession.region.displayName)
+                        )
+                    )
                 } else {
-                    showTransientFeedback("已清除目标体重并同步至佳明中国")
+                    showTransientFeedback(
+                        tr(
+                            "已清除目标体重并同步至\(currentSession.region.displayName)",
+                            "Cleared goal weight on \(currentSession.region.displayName)"
+                        )
+                    )
                 }
             } catch {
                 if !Self.isCancellation(error) {
                     if let cleaned {
-                        showTransientFeedback(String(format: "已本地设定目标体重 %.1f kg", cleaned))
+                        showTransientFeedback(
+                            tr(
+                                String(format: "已本地设定目标体重 %.1f kg", cleaned),
+                                String(format: "Set local goal weight to %.1f kg", cleaned)
+                            )
+                        )
                     } else {
-                        showTransientFeedback("已清除本地目标体重")
+                        showTransientFeedback(tr("已清除本地目标体重", "Cleared local goal weight"))
                     }
                 }
             }
         } else {
             if let cleaned {
-                showTransientFeedback(String(format: "目标体重已更新为 %.1f kg", cleaned))
+                showTransientFeedback(
+                    tr(
+                        String(format: "目标体重已更新为 %.1f kg", cleaned),
+                        String(format: "Goal weight updated to %.1f kg", cleaned)
+                    )
+                )
             } else {
-                showTransientFeedback("已清除目标体重")
+                showTransientFeedback(tr("已清除目标体重", "Cleared goal weight"))
             }
         }
     }

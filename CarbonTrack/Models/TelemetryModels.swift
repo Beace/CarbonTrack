@@ -19,17 +19,17 @@ nonisolated enum HomeMetricKind: String, CaseIterable, Codable, Hashable, Identi
 
     var title: String {
         switch self {
-        case .heartRate: "心率"
-        case .calories: "热量消耗"
-        case .stress: "压力"
-        case .weight: "体重"
-        case .steps: "步数"
-        case .bodyBattery: "身体电量"
-        case .sleep: "睡眠分数"
-        case .fitnessAge: "身体年龄"
-        case .trainingLoad: "训练负荷"
-        case .spo2: "血氧与呼吸"
-        case .hydration: "饮水补充"
+        case .heartRate: tr("心率", "Heart Rate")
+        case .calories: tr("热量消耗", "Calories")
+        case .stress: tr("压力", "Stress")
+        case .weight: tr("体重", "Weight")
+        case .steps: tr("步数", "Steps")
+        case .bodyBattery: tr("身体电量", "Body Battery")
+        case .sleep: tr("睡眠分数", "Sleep Score")
+        case .fitnessAge: tr("身体年龄", "Fitness Age")
+        case .trainingLoad: tr("训练负荷", "Training Load")
+        case .spo2: tr("血氧与呼吸", "SpO2 & Resp.")
+        case .hydration: tr("饮水补充", "Hydration")
         }
     }
 
@@ -37,13 +37,13 @@ nonisolated enum HomeMetricKind: String, CaseIterable, Codable, Hashable, Identi
         switch self {
         case .heartRate: "bpm"
         case .calories: "kcal"
-        case .stress: "分"
+        case .stress: tr("分", "pts")
         case .weight: "kg"
-        case .steps: "步"
+        case .steps: tr("步", "steps")
         case .bodyBattery: "/100"
-        case .sleep: "分"
-        case .fitnessAge: "岁"
-        case .trainingLoad: "负荷"
+        case .sleep: tr("分", "pts")
+        case .fitnessAge: tr("岁", "yrs")
+        case .trainingLoad: tr("负荷", "load")
         case .spo2: "%"
         case .hydration: "ml"
         }
@@ -78,12 +78,12 @@ nonisolated enum MetricTimeRange: String, CaseIterable, Codable, Hashable, Ident
 
     var title: String {
         switch self {
-        case .today: "今日"
-        case .sevenDays: "7天"
-        case .oneMonth: "1个月"
-        case .threeMonths: "3个月"
-        case .sixMonths: "6个月"
-        case .oneYear: "1年"
+        case .today: tr("今日", "Today")
+        case .sevenDays: tr("7天", "7D")
+        case .oneMonth: tr("1个月", "1M")
+        case .threeMonths: tr("3个月", "3M")
+        case .sixMonths: tr("6个月", "6M")
+        case .oneYear: tr("1年", "1Y")
         }
     }
 
@@ -153,7 +153,7 @@ nonisolated struct MetricDateWindow: Equatable, Hashable, Sendable {
                     dayCount: span,
                     includesToday: false,
                     selectedYear: clampedYear,
-                    displayTitle: "\(clampedYear)年"
+                    displayTitle: tr("\(clampedYear)年", "\(clampedYear)")
                 )
             } else {
                 let span = max(1, (calendar.dateComponents([.day], from: start, to: todayStart).day ?? 0) + 1)
@@ -163,7 +163,7 @@ nonisolated struct MetricDateWindow: Equatable, Hashable, Sendable {
                     dayCount: span,
                     includesToday: true,
                     selectedYear: clampedYear,
-                    displayTitle: "\(clampedYear)年"
+                    displayTitle: tr("\(clampedYear)年", "\(clampedYear)")
                 )
             }
         }
@@ -175,7 +175,7 @@ nonisolated struct MetricDateWindow: Equatable, Hashable, Sendable {
             dayCount: range.dayCount,
             includesToday: true,
             selectedYear: nil,
-            displayTitle: range == .oneYear ? "近1年" : range.title
+            displayTitle: range == .oneYear ? tr("近1年", "Past Year") : range.title
         )
     }
 
@@ -366,7 +366,7 @@ struct BodyBatteryTelemetry: Codable, Equatable, Sendable {
     var factorEvents: [BodyBatteryFactorEvent] = []
 
     var chargeDrainSummary: String {
-        "+\(sleepCharge) 充能 · -\(abs(activityDrain)) 耗能"
+        tr("+\(sleepCharge) 充能 · -\(abs(activityDrain)) 耗能", "+\(sleepCharge) charged · -\(abs(activityDrain)) drained")
     }
 }
 
@@ -394,7 +394,10 @@ struct TrainingLoadTelemetry: Codable, Equatable, Sendable {
     }
 
     var balanceSummaryText: String {
-        "低有氧 \(lowAerobicPct)% · 高有氧 \(highAerobicPct)% · 无氧 \(anaerobicPct)%"
+        tr(
+            "低有氧 \(lowAerobicPct)% · 高有氧 \(highAerobicPct)% · 无氧 \(anaerobicPct)%",
+            "Low Aer. \(lowAerobicPct)% · High Aer. \(highAerobicPct)% · Anaer. \(anaerobicPct)%"
+        )
     }
 }
 
@@ -462,7 +465,10 @@ struct DailyStressTelemetry: Codable, Equatable, Sendable {
     var xAxisLabels: [String] = ["00:00", "06:00", "12:00", "18:00", "24:00"]
 
     var fourTierSummaryText: String {
-        "休息 \(restDurationText) · 低 \(lowDurationText) · 中 \(mediumDurationText) · 高 \(highDurationText)"
+        tr(
+            "休息 \(restDurationText) · 低 \(lowDurationText) · 中 \(mediumDurationText) · 高 \(highDurationText)",
+            "Rest \(restDurationText) · Low \(lowDurationText) · Med \(mediumDurationText) · High \(highDurationText)"
+        )
     }
 }
 
@@ -506,6 +512,10 @@ struct SleepTelemetry: Codable, Equatable, Sendable {
         sleepDebtMinutes: 0,
         naps: []
     )
+
+    var localizedDurationText: String {
+        tr(chineseDurationText, totalDurationText)
+    }
 }
 
 struct NightHRVTelemetry: Codable, Equatable, Sendable {
@@ -586,9 +596,9 @@ struct BodyCompositionTelemetry: Codable, Equatable, Sendable {
 
     var goalText: String {
         if let goalWeightKg, goalWeightKg > 0 {
-            return String(format: "目标: %.1f kg", goalWeightKg)
+            return tr(String(format: "目标: %.1f kg", goalWeightKg), String(format: "Goal: %.1f kg", goalWeightKg))
         }
-        return "目标: --"
+        return tr("目标: --", "Goal: --")
     }
 
     var deltaText: String {
@@ -609,7 +619,7 @@ struct BodyCompositionTelemetry: Codable, Equatable, Sendable {
         } else if let weightKg {
             return String(format: "%.1f kg", weightKg)
         } else {
-            return "未同步近期体重记录"
+            return tr("未同步近期体重记录", "No recent weight logged")
         }
     }
 }
@@ -671,10 +681,10 @@ enum ActivityCategoryFilter: String, CaseIterable, Codable, Equatable, Identifia
 
     var title: String {
         switch self {
-        case .all: "全部"
-        case .run: "跑步"
-        case .strength: "力量"
-        case .other: "其他"
+        case .all: tr("全部", "All")
+        case .run: tr("跑步", "Running")
+        case .strength: tr("力量", "Strength")
+        case .other: tr("其他", "Other")
         }
     }
 }

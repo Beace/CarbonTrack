@@ -32,22 +32,22 @@ final class GarminBLEHeartRateService: NSObject {
 
     var statusSummaryText: String {
         if isBluetoothUnauthorized {
-            return "请在系统设置中开启 CarbonTrack 蓝牙权限"
+            return tr("请在系统设置中开启 CarbonTrack 蓝牙权限", "Enable Bluetooth access for CarbonTrack in Settings")
         }
         if isStreamingLive, let bpm = liveBPM {
             let name = shortDeviceLabel(connectedDeviceName)
             if let rr = latestRRIntervalMs {
-                return "\(name) 蓝牙实时 · \(bpm) bpm (RR \(rr)ms)"
+                return tr("\(name) 蓝牙实时 · \(bpm) bpm (RR \(rr)ms)", "\(name) BLE Live · \(bpm) bpm (RR \(rr)ms)")
             }
-            return "\(name) 蓝牙实时 · \(bpm) bpm"
+            return tr("\(name) 蓝牙实时 · \(bpm) bpm", "\(name) BLE Live · \(bpm) bpm")
         }
         if let name = connectedDeviceName {
-            return "已发现 \(shortDeviceLabel(name))，等待心率推送信号..."
+            return tr("已发现 \(shortDeviceLabel(name))，等待心率推送信号...", "Found \(shortDeviceLabel(name)), awaiting HR broadcast...")
         }
         if isScanningOrConnecting {
-            return "正在监听手表「心率推送」(BLE 180D)..."
+            return tr("正在监听手表「心率推送」(BLE 180D)...", "Listening for watch HR Broadcast (BLE 180D)...")
         }
-        return "待机中（手表开启「心率推送」后自动秒连）"
+        return tr("待机中（手表开启「心率推送」后自动秒连）", "Standby (auto-connects when watch broadcasts HR)")
     }
 
     // MARK: - Private CoreBluetooth Handles

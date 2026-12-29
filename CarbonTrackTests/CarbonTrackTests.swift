@@ -3,7 +3,11 @@ import Testing
 import UIKit
 @testable import CarbonTrack
 
+@Suite(.serialized)
 struct CarbonTrackTests {
+    init() {
+        CarbonLanguageController.setCurrent(.zhHans)
+    }
     @Test
     func appearanceModeDefaultsToSystemAndResolvesDistinctLightAndDarkPalettes() {
         let suiteName = "com.beace.carbontrack.tests.theme.\(UUID().uuidString)"
@@ -698,5 +702,284 @@ struct CarbonTrackTests {
         #expect(!duoSplitNarrow.isDuoExpanded)
         #expect(!duoSplitNarrow.usesSideNavigationRail)
         #expect(duoSplitNarrow.activityListColumns == 1)
+    }
+
+    @Test
+    @MainActor
+    func landscapeCurveTitlesRangeSupportXAxisDensityAndOrientationCoordinator() {
+        for metric in [HomeMetricKind.heartRate, .stress, .bodyBattery, .spo2] {
+            let title = TelemetryLandscapeChartModal.todayCurveTitle(for: metric)
+            #expect(!title.contains("分钟/点"))
+            #expect(!title.contains("分钟/段"))
+            #expect(TelemetryLandscapeChartModal.supportedCurveRanges(for: metric).first == .today)
+            #expect(TelemetryLandscapeChartModal.supportedCurveRanges(for: metric).count == 6)
+        }
+
+        for metric in [HomeMetricKind.weight, .calories, .steps, .sleep, .fitnessAge, .trainingLoad, .hydration] {
+            let ranges = TelemetryLandscapeChartModal.supportedCurveRanges(for: metric)
+            #expect(!ranges.contains(.today))
+            #expect(ranges.first == .sevenDays)
+            #expect(ranges.last == .oneYear)
+        }
+
+        let thirtyPoints: [MetricTrendPoint] = (1...30).map { day in
+            MetricTrendPoint(
+                id: String(format: "2026-12-%02d", day),
+                dateLabel: String(format: "12/%02d", day),
+                primaryValue: Double(50 + (day % 9)),
+                secondaryValue: nil,
+                summaryText: "12/\(day) · 54 bpm"
+            )
+        }
+        let portraitTicks = MetricDateTrendCanvas.makeXAxisIndices(points: thirtyPoints, isExpanded: false)
+        let landscapeTicks = MetricDateTrendCanvas.makeXAxisIndices(points: thirtyPoints, isExpanded: true)
+        #expect(portraitTicks.count == 5)
+        #expect(landscapeTicks.count == 7)
+        #expect(landscapeTicks.first == 0)
+        #expect(landscapeTicks.last == 29)
+
+        CarbonOrientationCoordinator.shared.enterLandscape()
+        #expect(CarbonOrientationCoordinator.shared.supportedOrientations == .landscape)
+        CarbonOrientationCoordinator.shared.exitLandscape()
+        #expect(
+            CarbonOrientationCoordinator.shared.supportedOrientations == .portrait
+                || CarbonOrientationCoordinator.shared.supportedOrientations == .allButUpsideDown
+        )
+
+        // Verify RootShell GPU Landscape Overlay does NOT force-mutate window orientation mask on expand/collapse
+        let store = CarbonTrackStore()
+        let baselineMask = CarbonOrientationCoordinator.shared.supportedOrientations
+        let weightSpec = TelemetryLandscapeChartSpec(
+            id: "metric-weight-7D",
+            title: "7天体重曲线",
+            subtitle: "12月29日",
+            sfSymbol: "scalemass.fill",
+            accentColor: CarbonTheme.primary,
+            mode: .metricHistory(metric: .weight, initialRange: .sevenDays, initialYear: nil)
+        )
+        store.presentLandscapeChart(weightSpec)
+        #expect(store.activeLandscapeChartSpec?.id == "metric-weight-7D")
+        #expect(CarbonOrientationCoordinator.shared.supportedOrientations == baselineMask)
+        store.dismissLandscapeChart()
+        #expect(store.activeLandscapeChartSpec == nil)
+        #expect(CarbonOrientationCoordinator.shared.supportedOrientations == baselineMask)
+    }
+
+    @Test
+    func languageResolutionDefaultsToSystemFallsBackToEnglishAndTranslatesLive() {
+        defer { CarbonLanguageController.setCurrent(.zhHans) }
+
+        let suiteName = "com.beace.carbontrack.tests.lang.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suiteName)!
+        defer { defaults.removePersistentDomain(forName: suiteName) }
+
+        // 1. Default saved mode is `.system`
+        #expect(CarbonLanguageController.loadSavedMode(from: defaults) == .system)
+
+        // 2. `.system` maps `zh*` -> `.zhHans`, `en*` -> `.en`, and unsupported/empty -> `.en` fallback
+        #expect(CarbonLanguageController.resolve(mode: .system, preferredLanguages: ["zh-Hans-CN"]) == .zhHans)
+        #expect(CarbonLanguageController.resolve(mode: .system, preferredLanguages: ["zh-Hant-TW"]) == .zhHans)
+        #expect(CarbonLanguageController.resolve(mode: .system, preferredLanguages: ["en-US"]) == .en)
+        #expect(CarbonLanguageController.resolve(mode: .system, preferredLanguages: ["ja-JP", "zh-Hans-CN"]) == .en)
+        #expect(CarbonLanguageController.resolve(mode: .system, preferredLanguages: ["fr-FR"]) == .en)
+        #expect(CarbonLanguageController.resolve(mode: .system, preferredLanguages: []) == .en)
+
+        // 3. Explicit overrides ignore preferredLanguages and persist cleanly
+        CarbonLanguageController.persistMode(.en, to: defaults)
+        #expect(CarbonLanguageController.loadSavedMode(from: defaults) == .en)
+        #expect(CarbonLanguageController.syncFromDefaults(defaults, preferredLanguages: ["zh-Hans-CN"]) == .en)
+
+        // 4. Live bilingual output across tabs, metrics, ranges, and cached snapshot translator
+        #expect(CarbonTab.allCases.map(\.title) == ["My Day", "Activities", "Trends", "Training"])
+        #expect(HomeMetricKind.heartRate.title == "Heart Rate")
+        #expect(HomeMetricKind.bodyBattery.title == "Body Battery")
+        #expect(MetricTimeRange.allCases.map(\.title) == ["Today", "7D", "1M", "3M", "6M", "1Y"])
+        #expect(CarbonTelemetryTranslator.localize("平衡") == "Balanced")
+        #expect(CarbonTelemetryTranslator.localize("12月29日 周四") == "Dec 29 Thu")
+        #expect(CarbonTelemetryTranslator.localize("杠铃卧推") == "Barbell Bench Press")
+
+        CarbonLanguageController.persistMode(.zhHans, to: defaults)
+        #expect(CarbonLanguageController.syncFromDefaults(defaults, preferredLanguages: ["en-US"]) == .zhHans)
+        #expect(CarbonTab.today.title == "今日")
+    }
+
+    @Test
+    func garminGlobalAndChinaRegionRoutingAndLegacySessionBackwardCompatibility() throws {
+        defer { CarbonLanguageController.setCurrent(.zhHans) }
+
+        // 1. Legacy Keychain JSON without `"region"` decodes seamlessly as `.china`
+        let legacyJSON = Data(#"{"authMethod":"diOAuth2","accessToken":"tok_cn_123","displayName":"runner_cn"}"#.utf8)
+        let decodedLegacy = try JSONDecoder().decode(GarminCNSession.self, from: legacyJSON)
+        #expect(decodedLegacy.region == .china)
+        #expect(decodedLegacy.apiGateway == "https://connectapi.garmin.cn")
+        #expect(GarminCNAPIClient.diBackendHost(forGateway: decodedLegacy.apiGateway) == "connectapi.garmin.cn")
+
+        // 2. Global (`garmin.com`) session endpoints, DI-Backend, Personal API gateway, and avatar normalization
+        let globalSession = GarminCNSession(
+            region: .global,
+            authMethod: .diOAuth2,
+            accessToken: "tok_global_456",
+            displayName: "runner_us"
+        )
+        #expect(globalSession.region == .global)
+        #expect(globalSession.apiGateway == "https://connectapi.garmin.com")
+        #expect(GarminCNAPIClient.diBackendHost(forGateway: globalSession.apiGateway) == "connectapi.garmin.com")
+
+        let personalGlobal = GarminCNSession(
+            region: .global,
+            authMethod: .personalAPIKey,
+            accessToken: "tok_p_789"
+        )
+        #expect(personalGlobal.apiGateway == "https://personal.connectapi.garmin.com")
+        #expect(GarminCNAPIClient.diBackendHost(forGateway: personalGlobal.apiGateway) == "connectapi.garmin.com")
+        #expect(
+            GarminCNAPIClient.normalizeAvatarURL("/modern/images/avatar.png", region: .global)
+                == "https://connect.garmin.com/modern/images/avatar.png"
+        )
+
+        // 3. Global SSO mobile & embed login URLs + ticket redirect extraction (`mobile.integration.garmin.com`)
+        let globalSSOEn = GarminCNAuthService.mobileSSOLoginURL(isDark: true, region: .global, language: .en).absoluteString
+        #expect(globalSSOEn.hasPrefix("https://sso.garmin.com/mobile/sso/en_US/sign-in?"))
+        #expect(globalSSOEn.contains("mobile.integration.garmin.com"))
+        #expect(globalSSOEn.contains("clientId=GCM_ANDROID_DARK"))
+
+        let globalEmbedEn = GarminCNAuthService.embedSSOLoginURL(region: .global, language: .en).absoluteString
+        #expect(globalEmbedEn.hasPrefix("https://sso.garmin.com/sso/signin?"))
+        #expect(globalEmbedEn.contains("locale=en_US"))
+
+        let globalRedirect = "https://mobile.integration.garmin.com/gcm/android?ticket=ST-998877-global-cas"
+        #expect(GarminCNAuthService.extractServiceTicket(from: globalRedirect) == "ST-998877-global-cas")
+    }
+
+    @Test
+    func sportSpecificPosterBuilderTailorsStrengthRunningCyclingAndCardioPosters() throws {
+        defer { CarbonLanguageController.setCurrent(.zhHans) }
+        CarbonLanguageController.setCurrent(.zhHans)
+
+        let demoSnap = DemoTelemetryData.makeSnapshot()
+
+        // 1. Named Strength Workout -> Muscle Heatmap + Top Lifts + Zero HR clutter
+        let namedStrength = try #require(demoSnap.strengthDetailsByID["demo-strength-upper-16s"])
+        let namedPoster = ActivityPosterBuilder.fromStrength(detail: namedStrength, snapshot: demoSnap, region: .china)
+        #expect(namedPoster.domain == .strength)
+        #expect(namedPoster.primaryLabel == "训练总容量")
+        #expect(namedPoster.primaryValue == "720 kg")
+        #expect(!namedPoster.benefitBadge.contains("有氧基础"))
+        #expect(namedPoster.primarySeries.isEmpty)
+        #expect(namedPoster.breakdownTitle == "目标肌群刺激分布")
+        #expect(namedPoster.strengthHighlights.first?.title == "杠铃卧推")
+
+        // 2. Unlabeled Wrist Auto-Detected Heavy Strength Session (37 sets, 450 reps, 20784 kg, "有氧 TE 0.0 · 421 kcal")
+        let autoSets: [StrengthExerciseSetItem] = [
+            StrengthExerciseSetItem(
+                id: 1,
+                rawArrayIndex: 0,
+                setNumberText: "#12",
+                rawCategory: "FREE",
+                exerciseName: "自由力量动作",
+                confidenceText: nil,
+                weightKg: 80.0,
+                repsCount: 10,
+                workSeconds: 45,
+                restSeconds: 75,
+                detailLineText: "做功 45s · 休息 75s · 负重 80.0 kg",
+                repsText: "10 次",
+                isHighlighted: true
+            ),
+        ]
+        let heavyAutoStrength = StrengthActivityDetail(
+            activityID: "strength-37s",
+            title: "力量训练",
+            subtitle: "18:01 · 动作识别 37 组",
+            durationBadgeText: "65:19",
+            activeSetsText: "37 组",
+            totalRepsText: "450 次",
+            totalVolumeText: "20784 kg",
+            avgHRText: "118 bpm",
+            teAndCaloriesText: "有氧 TE 0.0 · 421 kcal",
+            primaryBenefitText: "有氧基础 · Base",
+            weightStatusNote: "点击任意组可修改器械负重",
+            workDurationText: "做功 24:18",
+            muscleActivations: [],
+            sets: autoSets,
+            hrZones: []
+        )
+        let heavyPoster = ActivityPosterBuilder.fromStrength(detail: heavyAutoStrength, snapshot: demoSnap, region: .china)
+        #expect(heavyPoster.domain == .strength)
+        #expect(heavyPoster.primaryValue == "20,784 kg")
+        #expect(heavyPoster.benefitBadge == "抗阻容量 · 20.8t")
+        #expect(heavyPoster.metaLineText?.contains("有氧 TE 0.0") == false)
+        #expect(heavyPoster.metaLineText?.contains("421 kcal") == true)
+        #expect(heavyPoster.metaLineText?.contains("24:18") == true)
+        #expect(heavyPoster.strengthHighlights.allSatisfy { !$0.title.contains("自由力量动作") })
+        #expect(heavyPoster.breakdownSegments.count == 4)
+
+        // 3. Outdoor Run (with GPS route) vs Indoor Treadmill Run (no GPS route, no useless 0m elevation)
+        let outdoorRun = try #require(demoSnap.runDetailsByID["demo-run-treadmill-12k"])
+        var outdoorCopy = outdoorRun
+        outdoorCopy.title = "奥森晨间节奏跑"
+        let outdoorPoster = ActivityPosterBuilder.fromActivity(detail: outdoorCopy, snapshot: demoSnap, region: .china)
+        #expect(outdoorPoster.domain == .outdoorRun)
+        #expect(outdoorPoster.fourthLabel == "功率 / 爬升")
+        #expect(outdoorPoster.breakdownTrailingText?.contains("最快圈") == true)
+
+        var indoorTreadmill = outdoorRun
+        indoorTreadmill.sportTypeKey = "treadmill_running"
+        indoorTreadmill.routePoints = []
+        let indoorPoster = ActivityPosterBuilder.fromActivity(detail: indoorTreadmill, snapshot: demoSnap, region: .global)
+        #expect(indoorPoster.domain == .indoorRun)
+        #expect(indoorPoster.fourthLabel == "步频 / 功率")
+        #expect(!indoorPoster.fourthValue.contains("0 m"))
+        #expect(indoorPoster.regionHost == "GARMIN.COM")
+
+        // 4. Stair Stepper (0 km) & Outdoor Tennis (1.98 km) -> Cardio & Sport domain
+        var stairStepper = indoorTreadmill
+        stairStepper.title = "爬楼机"
+        stairStepper.sportTypeKey = "stair_climbing"
+        stairStepper.distanceText = "0.00 km"
+        stairStepper.caloriesText = "485 kcal"
+        let stairPoster = ActivityPosterBuilder.fromActivity(detail: stairStepper, snapshot: demoSnap, region: .china)
+        #expect(stairPoster.domain == .cardioAndSport)
+        #expect(stairPoster.primaryLabel == "活跃燃脂消耗")
+        #expect(stairPoster.primaryValue == "485 kcal")
+        #expect(stairPoster.thirdLabel == "有氧 / 无氧 TE")
+
+        var tennis = stairStepper
+        tennis.title = "室外网球"
+        tennis.sportTypeKey = "tennis"
+        tennis.distanceText = "1.98 km"
+        let tennisPoster = ActivityPosterBuilder.fromActivity(detail: tennis, snapshot: demoSnap, region: .china)
+        #expect(tennisPoster.domain == .cardioAndSport)
+        #expect(tennisPoster.thirdLabel == "移动距离")
+        #expect(tennisPoster.thirdValue == "1.98 km")
+    }
+
+    @MainActor
+    @Test
+    func sculptedAnatomicalMuscleGeometryCoversAllMuscleGroupsAndPosterPalettes() {
+        #expect(ActivityPosterBuilder.formatVolumeText("20784 kg") == "20,784 kg")
+        #expect(AnatomicalMuscleFigureView.coveredMuscleGroups == Set(MuscleGroupKind.allCases))
+
+        let canvasSize = CGSize(width: 104, height: 236)
+        // Bilateral symmetric hit-testing in normalized 104x236 anatomical coordinate space (cx = 52)
+        #expect(AnatomicalMuscleFigureView.hitTest(isFront: true, at: CGPoint(x: 52 + 10, y: 56), in: canvasSize) == .chest)
+        #expect(AnatomicalMuscleFigureView.hitTest(isFront: true, at: CGPoint(x: 52 - 10, y: 56), in: canvasSize) == .chest)
+        #expect(AnatomicalMuscleFigureView.hitTest(isFront: true, at: CGPoint(x: 52 + 27, y: 55), in: canvasSize) == .shoulders)
+        #expect(AnatomicalMuscleFigureView.hitTest(isFront: true, at: CGPoint(x: 52 + 29, y: 78), in: canvasSize) == .biceps)
+        #expect(AnatomicalMuscleFigureView.hitTest(isFront: true, at: CGPoint(x: 52 + 6, y: 86), in: canvasSize) == .core)
+        #expect(AnatomicalMuscleFigureView.hitTest(isFront: true, at: CGPoint(x: 52 + 13, y: 140), in: canvasSize) == .quads)
+        #expect(AnatomicalMuscleFigureView.hitTest(isFront: true, at: CGPoint(x: 52 + 15, y: 196), in: canvasSize) == .calves)
+
+        #expect(AnatomicalMuscleFigureView.hitTest(isFront: false, at: CGPoint(x: 52 + 14, y: 78), in: canvasSize) == .back)
+        #expect(AnatomicalMuscleFigureView.hitTest(isFront: false, at: CGPoint(x: 52 - 14, y: 78), in: canvasSize) == .back)
+        #expect(AnatomicalMuscleFigureView.hitTest(isFront: false, at: CGPoint(x: 52 + 31, y: 78), in: canvasSize) == .triceps)
+        #expect(AnatomicalMuscleFigureView.hitTest(isFront: false, at: CGPoint(x: 52 + 12, y: 118), in: canvasSize) == .glutes)
+        #expect(AnatomicalMuscleFigureView.hitTest(isFront: false, at: CGPoint(x: 52 + 16, y: 150), in: canvasSize) == .hamstrings)
+        #expect(AnatomicalMuscleFigureView.hitTest(isFront: false, at: CGPoint(x: 52 + 16, y: 190), in: canvasSize) == .calves)
+
+        for theme in PosterColorTheme.allCases {
+            let pal = theme.anatomicalMusclePalette
+            #expect(pal.primaryCore == theme.palette.primary)
+        }
     }
 }

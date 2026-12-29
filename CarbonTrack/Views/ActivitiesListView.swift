@@ -61,7 +61,7 @@ struct ActivitiesListView: View {
                     .carbonStagger(1)
 
                 if groupedActivities.isEmpty {
-                    Text("当前分类暂无运动记录")
+                    Text(tr("当前分类暂无运动记录", "No activities in this category"))
                         .font(CarbonTheme.Typography.bodyMd)
                         .foregroundStyle(CarbonTheme.onSurfaceVariant)
                         .frame(maxWidth: .infinity, alignment: .center)
@@ -71,11 +71,11 @@ struct ActivitiesListView: View {
                     ForEach(Array(groupedActivities.enumerated()), id: \.element.id) { groupIdx, group in
                         VStack(alignment: .leading, spacing: CarbonTheme.Spacing.md) {
                             HStack {
-                                Text(group.title)
+                                Text(tl(group.title))
                                     .font(CarbonTheme.Typography.titleMd)
                                     .foregroundStyle(CarbonTheme.onSurface)
                                 Spacer()
-                                Text(group.weekday)
+                                Text(tl(group.weekday))
                                     .font(CarbonTheme.Typography.bodySm)
                                     .foregroundStyle(CarbonTheme.onSurfaceVariant)
                             }
@@ -116,7 +116,7 @@ struct ActivitiesListView: View {
     private var weeklyOverviewCard: some View {
         VStack(alignment: .leading, spacing: CarbonTheme.Spacing.md) {
             HStack {
-                Text("本周训练总览")
+                Text(tr("本周训练总览", "Weekly Overview"))
                     .font(CarbonTheme.Typography.titleMd)
                     .foregroundStyle(CarbonTheme.onSurface)
                 Spacer()
@@ -129,17 +129,17 @@ struct ActivitiesListView: View {
 
             HStack(spacing: CarbonTheme.Spacing.sm) {
                 weeklyMetricColumn(
-                    label: "运动次数",
-                    value: "\(snap.weeklyOverview.workoutCount) 次",
+                    label: tr("运动次数", "Workouts"),
+                    value: tr("\(snap.weeklyOverview.workoutCount) 次", "\(snap.weeklyOverview.workoutCount)"),
                     color: CarbonTheme.primary
                 )
                 weeklyMetricColumn(
-                    label: "累计时长",
+                    label: tr("累计时长", "Total Time"),
                     value: snap.weeklyOverview.totalDurationText,
                     color: CarbonTheme.onSurface
                 )
                 weeklyMetricColumn(
-                    label: "7日负荷",
+                    label: tr("7日负荷", "7D Load"),
                     value: "\(snap.weeklyOverview.sevenDayLoad)",
                     color: CarbonTheme.onSurface
                 )
@@ -237,10 +237,10 @@ struct ActivitiesListView: View {
                 }
 
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(item.title)
+                    Text(tl(item.title))
                         .font(CarbonTheme.Typography.titleMd)
                         .foregroundStyle(CarbonTheme.onSurface)
-                    Text(item.subtitle)
+                    Text(tl(item.subtitle))
                         .font(CarbonTheme.Typography.bodySm)
                         .monospacedDigit()
                         .foregroundStyle(CarbonTheme.onSurfaceVariant)
@@ -250,19 +250,19 @@ struct ActivitiesListView: View {
 
                 if let primaryVal = item.trailingPrimaryValue {
                     VStack(alignment: .trailing, spacing: 2) {
-                        Text(primaryVal)
+                        Text(tl(primaryVal))
                             .font(CarbonTheme.Typography.monoSm)
                             .monospacedDigit()
                             .foregroundStyle(CarbonTheme.secondary)
                         if let secVal = item.trailingSecondaryValue {
-                            Text(secVal)
+                            Text(tl(secVal))
                                 .font(CarbonTheme.Typography.bodySm)
                                 .monospacedDigit()
                                 .foregroundStyle(CarbonTheme.onSurfaceVariant)
                         }
                     }
                 } else if let note = item.trailingNote, !isInteractive {
-                    Text(note)
+                    Text(tl(note))
                         .font(CarbonTheme.Typography.bodySm)
                         .foregroundStyle(CarbonTheme.onSurfaceVariant)
                 } else if isInteractive {
@@ -279,10 +279,10 @@ struct ActivitiesListView: View {
                 HStack(spacing: CarbonTheme.Spacing.sm) {
                     ForEach(item.metrics) { metric in
                         VStack(alignment: .leading, spacing: CarbonTheme.Spacing.xs) {
-                            Text(metric.label)
+                            Text(tl(metric.label))
                                 .font(CarbonTheme.Typography.bodySm)
                                 .foregroundStyle(CarbonTheme.onSurfaceVariant)
-                            Text(metric.value)
+                            Text(tl(metric.value))
                                 .font(CarbonTheme.Typography.monoSm)
                                 .monospacedDigit()
                                 .foregroundStyle(color(for: metric.accentRole))

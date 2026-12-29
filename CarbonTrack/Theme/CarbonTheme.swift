@@ -12,17 +12,17 @@ nonisolated enum CarbonAppearanceMode: String, CaseIterable, Codable, Identifiab
 
     var title: String {
         switch self {
-        case .system: "跟随系统"
-        case .light: "赛道钛白"
-        case .dark: "碳纤暗黑"
+        case .system: tr("跟随系统", "System")
+        case .light: tr("赛道钛白", "Light")
+        case .dark: tr("碳纤暗黑", "Dark")
         }
     }
 
     var menuTitle: String {
         switch self {
-        case .system: "跟随系统（默认）"
-        case .light: "浅色 · 赛道钛白"
-        case .dark: "深色 · 碳纤暗黑"
+        case .system: tr("跟随系统（默认）", "Follow System (Default)")
+        case .light: tr("浅色 · 赛道钛白", "Light · Titanium")
+        case .dark: tr("深色 · 碳纤暗黑", "Dark · Carbon")
         }
     }
 

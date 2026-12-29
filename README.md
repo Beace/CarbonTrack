@@ -4,13 +4,14 @@
 
 # CarbonTrack
 
-**专为佳明中国区（`garmin.cn`）打造的原生 Swift 6 运动与健康遥测舱**
+**支持佳明中国区（`garmin.cn`）与国际区（`garmin.com`）双区直连的原生 Swift 6 运动与健康遥测舱**
 
-1Hz 蓝牙秒级实时心率直连 · FR255 6 因子训练准备度合成 · 免受限权限 iCloud Drive 年度历史同步
+1Hz 蓝牙秒级实时心率直连 · FR255 6 因子训练准备度合成 · 中英双语自适应 · 免受限权限 iCloud Drive 年度历史同步
 
 [![Swift 6.0](https://img.shields.io/badge/Swift-6.0-FF5541?style=flat-square&logo=swift&logoColor=white)](https://swift.org)
 [![Platform](https://img.shields.io/badge/Platform-iOS%2018.0%2B%20%7C%20iPadOS-1F1F22?style=flat-square&logo=apple&logoColor=white)](CarbonTrack.xcodeproj)
-[![Garmin China](https://img.shields.io/badge/Cloud-garmin.cn%20Direct-00A572?style=flat-square)](CarbonTrack/Services/GarminCNAuthService.swift)
+[![Garmin Cloud](https://img.shields.io/badge/Cloud-garmin.cn%20%2B%20garmin.com-00A572?style=flat-square)](CarbonTrack/Services/GarminCNAuthService.swift)
+[![i18n](https://img.shields.io/badge/i18n-%E7%AE%80%E4%BD%93%E4%B8%AD%E6%96%87%20%7C%20English-F59E0B?style=flat-square)](CarbonTrack/Localizable.xcstrings)
 [![BLE 1Hz](https://img.shields.io/badge/BLE%200x180D-1Hz%20Live%20HR-4EDEA3?style=flat-square)](CarbonTrack/Services/GarminBLEHeartRateService.swift)
 [![License](https://img.shields.io/badge/License-MIT-353438?style=flat-square)](LICENSE)
 
@@ -83,13 +84,13 @@
     </td>
     <td width="25%" align="center" valign="top">
       <img src="docs/images/screens/07-strength-detail.webp" width="100%" alt="力量训练与肌肉热力图" /><br/>
-      <strong>力量与肌肉热力图</strong><br/>
-      <sub>动作自动识别、单组负重在线回写与全身肌肉容量激活热力图</sub>
+      <strong>力量与解剖肌群热力图</strong><br/>
+      <sub>动作自动识别、单组负重在线回写与正背面 60 肌腹贝塞尔解剖热力图</sub>
     </td>
     <td width="25%" align="center" valign="top">
       <img src="docs/images/screens/08-poster-share.webp" width="100%" alt="生成运动海报" /><br/>
-      <strong>赛道分享海报</strong><br/>
-      <sub>3 种海报版式 × 4 套主题涂装，一键高清导出至系统相册</sub>
+      <strong>分运动专项赛道海报</strong><br/>
+      <sub>按跑步/力量/骑行/有氧自适应核心指标，3 种版式 × 4 套涂装高清导出</sub>
     </td>
   </tr>
 </table>
@@ -131,7 +132,9 @@
 
 | 模块 | 核心特性与工程实现 |
 | :--- | :--- |
-| **佳明中国原生直连** | 内置 `sso.garmin.cn` 官方安全 `WKWebView` 登录并自动换取 **DI-OAuth2** 会话，支持到期静默刷新；同时兼容 `ST` 服务票据、官方 `Personal API Key` 与 `Bearer Token` 导入。 |
+| **佳明中国 / 国际双区原生直连** | 内置 `sso.garmin.cn`（中国区）与 `sso.garmin.com`（国际区）官方安全 `WKWebView` 登录，自动换取 **DI-OAuth2** 会话并支持到期静默刷新；兼容 `ST` 服务票据、`Personal API Key` 与 `Bearer Token` 导入。 |
+| **中英双语与横屏遥测舱** | 默认跟随系统语言（非中英系统自动回退 English），支持头像卡片或长按快捷菜单实时切换；所有生理与运动趋势曲线均支持右上角一键展开 **120Hz 零闪烁横屏全屏检视舱**。 |
+| **分运动海报与解剖热力图** | 针对力量训练（总容量 + 60 肌腹正背面贝塞尔解剖热力图）、户外跑步（GPS 轨迹 + 配速）、骑行与综合有氧智能定制分享海报核心指标，告别无效心率噪音。 |
 | **1Hz 蓝牙实时心率** | 基于 `CoreBluetooth` 直连手表「心率推送」（`0x180D` / `0x2A37`），原生解析 8/16-bit BPM、`1/1024s` 精度 **RR-Interval** 间期与离腕传感器接触状态，前后台自动节能重连。 |
 | **FR255 准备度越级合成** | 针对无原生准备度卡片的表款，融合昨晚睡眠分、近期睡眠趋势、身体电量、夜间 HRV 基线偏移、ACWR 急慢性负荷比与日均压力 **6 因子加权合成** 0–100 训练准备度。 |
 | **免受限权限 iCloud 同步** | 基于 Security-Scoped Bookmark 绑定用户选定的 iCloud Drive 文件夹，**无需付费开发者 iCloud 容器权限**（免费个人 Apple ID 7 天签名同样可用），多台 iPhone / iPad 自动无损合并历史曲线。 |
@@ -193,7 +196,7 @@ CARBONTRACK_BUNDLE_ID=com.yourname.carbontrack
 
 ## 🔒 隐私与安全
 
-- **零中间服务器**：所有云端请求均由设备直连 `*.garmin.cn` 官方接口，不包含任何第三方统计 SDK、广告 SDK 或私有中转后端。
+- **零中间服务器**：所有云端请求均由设备直连 `*.garmin.cn` 或 `*.garmin.com` 官方接口，不包含任何第三方统计 SDK、广告 SDK 或私有中转后端。
 - **钥匙串硬件级隔离**：登录获取的访问令牌与刷新令牌仅加密保存在本机 **iOS Keychain**（`kSecAttrAccessibleAfterFirstUnlock`），退出登录时立即从钥匙串与本地缓存中彻底抹除。
 - **可选云端归档**：历史曲线默认仅存于应用沙盒 `Application Support`；仅在用户主动绑定 iCloud Drive 文件夹后，才向该目录同步遥测历史 JSON。
 
