@@ -57,19 +57,23 @@ struct MuscleHeatmapCard: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: CarbonTheme.Spacing.md) {
-            HStack {
+            HStack(spacing: 8) {
                 HStack(spacing: 6) {
                     Image(systemName: "figure.strengthtraining.traditional")
                         .font(.system(size: 15, weight: .semibold))
                         .foregroundStyle(CarbonTheme.primary)
-                    Text(tr("全身目标肌群热力图", "Target Muscle Heatmap"))
+                    Text(tr("全身目标肌群热力图", "Target Muscle Map"))
                         .font(CarbonTheme.Typography.titleMd)
                         .foregroundStyle(CarbonTheme.onSurface)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.85)
                 }
-                Spacer()
-                Text(tr("总容量 \(formattedVolume)", "Volume \(formattedVolume)"))
+                .layoutPriority(1)
+                Spacer(minLength: 4)
+                Text(tr("总容量 \(formattedVolume)", "Vol \(formattedVolume)"))
                     .font(CarbonTheme.Typography.monoSm)
                     .monospacedDigit()
+                    .lineLimit(1)
                     .foregroundStyle(CarbonTheme.secondary)
             }
 
@@ -192,13 +196,14 @@ struct MuscleHeatmapCard: View {
             }
 
             // Legend + Interactive Activated Muscle Chips
-            HStack(spacing: CarbonTheme.Spacing.md) {
+            HStack(spacing: CarbonTheme.Spacing.sm) {
                 legendBadge(CarbonTheme.primary, tr("主发力肌群", "Primary"))
                 legendBadge(CarbonTheme.tertiary, tr("协同辅助肌群", "Secondary"))
                 legendBadge(CarbonTheme.surfaceContainerHighest, tr("未刺激", "Inactive"))
                 Spacer(minLength: 0)
                 Text(tr("点击肌群可定位", "Tap to inspect"))
                     .font(.system(size: 10, design: .monospaced))
+                    .lineLimit(1)
                     .foregroundStyle(CarbonTheme.onSurfaceVariant.opacity(0.8))
             }
 
@@ -253,6 +258,8 @@ struct MuscleHeatmapCard: View {
             RoundedRectangle(cornerRadius: 2.5).fill(color).frame(width: 10, height: 10)
             Text(text)
                 .font(.system(size: 11))
+                .lineLimit(1)
+                .minimumScaleFactor(0.85)
                 .foregroundStyle(CarbonTheme.onSurfaceVariant)
         }
     }

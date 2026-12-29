@@ -67,7 +67,7 @@ struct MetricHistoryDetailView: View {
 
                 CarbonDetailHeader(
                     title: tr("\(metric.title)详情", metric.title),
-                    subtitle: tr("\(snap.shortDateText) · 支持 今日至 1年 及按年切换", "\(tl(snap.shortDateText)) · Today to 1Y & Annual History"),
+                    subtitle: tr("\(snap.shortDateText) · 支持 今日至 1年 及按年切换", "\(tl(snap.shortDateText)) · Today to 1Y · By Year"),
                     onBack: onBack
                 ) {
                     if metric == .weight {
@@ -324,6 +324,8 @@ struct MetricHistoryDetailView: View {
                 } label: {
                     Text(range.title)
                         .font(CarbonTheme.Typography.labelSm)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.85)
                         .foregroundStyle(isSelected ? CarbonTheme.onPrimary : CarbonTheme.onSurfaceVariant)
                         .frame(maxWidth: .infinity)
                         .padding(.vertical, 8)
@@ -573,6 +575,8 @@ struct MetricHistoryDetailView: View {
             Text(label)
                 .font(CarbonTheme.Typography.bodySm)
                 .foregroundStyle(CarbonTheme.onSurfaceVariant)
+                .lineLimit(1)
+                .minimumScaleFactor(0.85)
             Text(value)
                 .font(CarbonTheme.Typography.monoTitleMd)
                 .monospacedDigit()
@@ -605,7 +609,7 @@ struct MetricHistoryDetailView: View {
             }
             VStack(alignment: .leading, spacing: CarbonTheme.Spacing.md) {
                 HStack(spacing: 8) {
-                    Text(tr("今日连续心率", "Today Continuous HR"))
+                    Text(tr("今日连续心率", "Continuous HR"))
                         .font(CarbonTheme.Typography.titleMd)
                         .foregroundStyle(CarbonTheme.onSurface)
                         .lineLimit(1)
@@ -652,13 +656,17 @@ struct MetricHistoryDetailView: View {
 
         case .calories:
             VStack(alignment: .leading, spacing: CarbonTheme.Spacing.md) {
-                HStack {
-                    Text(tr("今日能量消耗构成", "Today Energy Breakdown"))
+                HStack(spacing: 8) {
+                    Text(tr("今日能量消耗构成", "Energy Breakdown"))
                         .font(CarbonTheme.Typography.titleMd)
                         .foregroundStyle(CarbonTheme.onSurface)
-                    Spacer()
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.85)
+                        .layoutPriority(1)
+                    Spacer(minLength: 4)
                     Text("\(snap.calories.formattedTotal) kcal")
                         .font(CarbonTheme.Typography.monoSm)
+                        .lineLimit(1)
                         .foregroundStyle(CarbonTheme.secondary)
                 }
                 AnimatedSegmentedBar(
@@ -680,7 +688,7 @@ struct MetricHistoryDetailView: View {
         case .stress:
             VStack(alignment: .leading, spacing: CarbonTheme.Spacing.md) {
                 HStack(spacing: 8) {
-                    Text(tr("今日连续压力", "Today Continuous Stress"))
+                    Text(tr("今日连续压力", "Continuous Stress"))
                         .font(CarbonTheme.Typography.titleMd)
                         .foregroundStyle(CarbonTheme.onSurface)
                         .lineLimit(1)
@@ -720,11 +728,14 @@ struct MetricHistoryDetailView: View {
 
         case .weight:
             VStack(alignment: .leading, spacing: CarbonTheme.Spacing.md) {
-                HStack {
+                HStack(spacing: 8) {
                     Text(tr("身体成分快照", "Body Composition"))
                         .font(CarbonTheme.Typography.titleMd)
                         .foregroundStyle(CarbonTheme.onSurface)
-                    Spacer()
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.85)
+                        .layoutPriority(1)
+                    Spacer(minLength: 4)
                     Button {
                         CarbonHaptics.tapLight()
                         isShowingWeightGoalSheet = true
@@ -752,13 +763,17 @@ struct MetricHistoryDetailView: View {
 
         case .steps:
             VStack(alignment: .leading, spacing: CarbonTheme.Spacing.md) {
-                HStack {
-                    Text(tr("今日达标进度与指标", "Today Step Goal & Activity"))
+                HStack(spacing: 8) {
+                    Text(tr("今日达标进度与指标", "Step Goal & Activity"))
                         .font(CarbonTheme.Typography.titleMd)
                         .foregroundStyle(CarbonTheme.onSurface)
-                    Spacer()
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.85)
+                        .layoutPriority(1)
+                    Spacer(minLength: 4)
                     Text("\(snap.steps.formattedSteps) / \(snap.steps.formattedGoal)")
                         .font(CarbonTheme.Typography.monoSm)
+                        .lineLimit(1)
                         .foregroundStyle(CarbonTheme.primary)
                 }
                 AnimatedSegmentedBar(
@@ -782,6 +797,8 @@ struct MetricHistoryDetailView: View {
                         Text(tr("每日步数目标：\(snap.steps.formattedGoal) 步", "Daily Goal: \(snap.steps.formattedGoal) steps"))
                             .font(CarbonTheme.Typography.bodySm)
                             .monospacedDigit()
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.85)
                             .foregroundStyle(CarbonTheme.onSurfaceVariant)
                     }
                     Spacer()
@@ -805,7 +822,7 @@ struct MetricHistoryDetailView: View {
         case .bodyBattery:
             VStack(alignment: .leading, spacing: CarbonTheme.Spacing.md) {
                 HStack(spacing: 8) {
-                    Text(tr("今日电量充放曲线", "Today Body Battery Curve"))
+                    Text(tr("今日电量充放曲线", "Body Battery Curve"))
                         .font(CarbonTheme.Typography.titleMd)
                         .foregroundStyle(CarbonTheme.onSurface)
                         .lineLimit(1)
@@ -850,7 +867,7 @@ struct MetricHistoryDetailView: View {
                             .foregroundStyle(CarbonTheme.onSurfaceVariant)
                         ForEach(snap.bodyBattery.factorEvents) { ev in
                             HStack {
-                                Text(ev.timeText)
+                                Text(tl(ev.timeText))
                                     .font(CarbonTheme.Typography.monoSm)
                                     .foregroundStyle(CarbonTheme.onSurfaceVariant)
                                 Text(tl(ev.title))
@@ -871,13 +888,17 @@ struct MetricHistoryDetailView: View {
 
         case .sleep:
             VStack(alignment: .leading, spacing: CarbonTheme.Spacing.md) {
-                HStack {
-                    Text(tr("昨晚睡眠分期与睡眠教练", "Sleep Stages & Sleep Coach"))
+                HStack(spacing: 8) {
+                    Text(tr("昨晚睡眠分期与睡眠教练", "Sleep Stages & Coach"))
                         .font(CarbonTheme.Typography.titleMd)
                         .foregroundStyle(CarbonTheme.onSurface)
-                    Spacer()
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.85)
+                        .layoutPriority(1)
+                    Spacer(minLength: 4)
                     Text("\(snap.sleep.bedtimeText) – \(snap.sleep.wakeTimeText)")
                         .font(CarbonTheme.Typography.monoSm)
+                        .lineLimit(1)
                         .foregroundStyle(CarbonTheme.sleep)
                 }
 
@@ -892,14 +913,18 @@ struct MetricHistoryDetailView: View {
                 }
 
                 VStack(alignment: .leading, spacing: 4) {
-                    HStack {
-                        Text(tr("今晚睡眠教练建议：\(snap.sleep.coach.recommendedDurationText)", "Sleep Coach Tonight: \(snap.sleep.coach.recommendedDurationText)"))
+                    HStack(spacing: 6) {
+                        Text(tr("今晚睡眠教练建议：\(snap.sleep.coach.recommendedDurationText)", "Sleep Coach: \(snap.sleep.coach.recommendedDurationText)"))
                             .font(CarbonTheme.Typography.labelSm)
                             .foregroundStyle(CarbonTheme.sleep)
-                        Spacer()
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.85)
+                        Spacer(minLength: 4)
                         if snap.sleep.coach.sleepDebtMinutes > 0 {
-                            Text(tr("睡眠债 \(snap.sleep.coach.sleepDebtMinutes) 分钟", "Sleep Debt \(snap.sleep.coach.sleepDebtMinutes)m"))
+                            Text(tr("睡眠债 \(snap.sleep.coach.sleepDebtMinutes) 分钟", "Debt \(snap.sleep.coach.sleepDebtMinutes)m"))
                                 .font(.system(size: 11, design: .monospaced))
+                                .lineLimit(1)
+                                .fixedSize(horizontal: true, vertical: false)
                                 .foregroundStyle(CarbonTheme.tertiary)
                         }
                     }
@@ -919,13 +944,17 @@ struct MetricHistoryDetailView: View {
 
         case .fitnessAge:
             VStack(alignment: .leading, spacing: CarbonTheme.Spacing.md) {
-                HStack {
+                HStack(spacing: 8) {
                     Text(tr("体能年龄评估因子", "Fitness Age Factors"))
                         .font(CarbonTheme.Typography.titleMd)
                         .foregroundStyle(CarbonTheme.onSurface)
-                    Spacer()
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.85)
+                        .layoutPriority(1)
+                    Spacer(minLength: 4)
                     Text(tl(snap.fitnessAgeDetail.updatedDateText))
                         .font(CarbonTheme.Typography.bodySm)
+                        .lineLimit(1)
                         .foregroundStyle(CarbonTheme.onSurfaceVariant)
                 }
                 HStack {
@@ -942,13 +971,18 @@ struct MetricHistoryDetailView: View {
 
         case .trainingLoad:
             VStack(alignment: .leading, spacing: CarbonTheme.Spacing.md) {
-                HStack {
-                    Text(tr("短期/长期负荷与有氧结构", "Acute/Chronic Load & Focus"))
+                HStack(spacing: 8) {
+                    Text(tr("短期/长期负荷与有氧结构", "Acute & Chronic Load"))
                         .font(CarbonTheme.Typography.titleMd)
                         .foregroundStyle(CarbonTheme.onSurface)
-                    Spacer()
-                    Text(tl(snap.trainingStatus.statusLabel))
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.85)
+                        .layoutPriority(1)
+                    Spacer(minLength: 4)
+                    Text(tl(snap.trainingStatus.shortStatusWord))
                         .font(CarbonTheme.Typography.labelSm)
+                        .lineLimit(1)
+                        .fixedSize(horizontal: true, vertical: false)
                         .foregroundStyle(CarbonTheme.secondary)
                 }
                 HStack {
@@ -973,7 +1007,7 @@ struct MetricHistoryDetailView: View {
         case .spo2:
             VStack(alignment: .leading, spacing: CarbonTheme.Spacing.md) {
                 HStack(spacing: 8) {
-                    Text(tr("今日连续呼吸与血氧", "Respiration & Pulse Ox"))
+                    Text(tr("今日连续呼吸与血氧", "Respiration & SpO2"))
                         .font(CarbonTheme.Typography.titleMd)
                         .foregroundStyle(CarbonTheme.onSurface)
                         .lineLimit(1)
@@ -1015,13 +1049,17 @@ struct MetricHistoryDetailView: View {
 
         case .hydration:
             VStack(alignment: .leading, spacing: CarbonTheme.Spacing.md) {
-                HStack {
-                    Text(tr("今日饮水打卡与出汗估算", "Today Hydration & Sweat Loss"))
+                HStack(spacing: 8) {
+                    Text(tr("今日饮水打卡与出汗估算", "Hydration & Sweat Loss"))
                         .font(CarbonTheme.Typography.titleMd)
                         .foregroundStyle(CarbonTheme.onSurface)
-                    Spacer()
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.85)
+                        .layoutPriority(1)
+                    Spacer(minLength: 4)
                     Text("\(snap.hydration.intakeML) / \(snap.hydration.goalML) ml")
                         .font(CarbonTheme.Typography.monoSm)
+                        .lineLimit(1)
                         .foregroundStyle(CarbonTheme.secondary)
                 }
                 AnimatedSegmentedBar(
@@ -1062,6 +1100,8 @@ struct MetricHistoryDetailView: View {
             Text(label)
                 .font(.system(size: 11))
                 .foregroundStyle(CarbonTheme.onSurfaceVariant)
+                .lineLimit(1)
+                .minimumScaleFactor(0.80)
             Text(value)
                 .font(CarbonTheme.Typography.monoSm)
                 .monospacedDigit()
@@ -1081,9 +1121,11 @@ struct MetricHistoryDetailView: View {
                 Text(tr("周期采样明细", "Recent Records"))
                     .font(CarbonTheme.Typography.titleMd)
                     .foregroundStyle(CarbonTheme.onSurface)
+                    .lineLimit(1)
                 Spacer()
                 Text(tr("最近 \(recent.count) 条", "Latest \(recent.count)"))
                     .font(CarbonTheme.Typography.bodySm)
+                    .lineLimit(1)
                     .foregroundStyle(CarbonTheme.onSurfaceVariant)
             }
 

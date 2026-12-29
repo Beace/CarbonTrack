@@ -77,7 +77,7 @@ struct ActivityRouteMapCard: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: CarbonTheme.Spacing.md) {
-            HStack {
+            HStack(spacing: 8) {
                 HStack(spacing: 6) {
                     Image(systemName: "map.fill")
                         .font(.system(size: 14, weight: .semibold))
@@ -85,8 +85,11 @@ struct ActivityRouteMapCard: View {
                     Text(tr("GPS 户外轨迹地图", "GPS Outdoor Route"))
                         .font(CarbonTheme.Typography.titleMd)
                         .foregroundStyle(CarbonTheme.onSurface)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.85)
                 }
-                Spacer()
+                .layoutPriority(1)
+                Spacer(minLength: 4)
                 HStack(spacing: 4) {
                     ForEach(RouteColorMetric.allCases) { mode in
                         let active = colorMetric == mode
@@ -204,6 +207,7 @@ struct ActivityRouteMapCard: View {
             Circle().fill(color).frame(width: 7, height: 7)
             Text(label)
                 .font(.system(size: 11))
+                .lineLimit(1)
                 .foregroundStyle(CarbonTheme.onSurfaceVariant)
         }
     }
@@ -395,7 +399,7 @@ enum PosterLayoutStyle: String, CaseIterable, Identifiable, Sendable {
         case (.telemetryCard, .strength): tr("肌群热力", "Muscle HUD")
         case (.telemetryCard, _): tr("赛道仪表", "Telemetry")
         case (.editorialHero, _): tr("杂志大片", "Editorial")
-        case (.superbikeHUD, .strength): tr("容量表盘", "Tonnage Dial")
+        case (.superbikeHUD, .strength): tr("容量表盘", "Tonnage")
         case (.superbikeHUD, _): tr("机车转速盘", "Tach HUD")
         }
     }
@@ -1345,6 +1349,8 @@ struct ActivityPosterShareSheet: View {
                                     .font(.system(size: 11.5, weight: .semibold))
                                 Text(style.localizedTitle(for: poster.domain))
                                     .font(CarbonTheme.Typography.labelSm)
+                                    .lineLimit(1)
+                                    .minimumScaleFactor(0.85)
                             }
                             .foregroundStyle(active ? CarbonTheme.onPrimary : CarbonTheme.onSurfaceVariant)
                             .frame(maxWidth: .infinity)
@@ -1725,6 +1731,8 @@ private struct CarbonPosterCardView: View {
                         .font(.system(size: 21, weight: .bold))
                         .foregroundStyle(pal.textPrimary)
                         .lineLimit(1)
+                        .minimumScaleFactor(0.78)
+                        .layoutPriority(1)
                     Spacer(minLength: 6)
                     Text(poster.benefitBadge)
                         .font(.system(size: 9.5, weight: .bold, design: .monospaced))
@@ -1733,6 +1741,7 @@ private struct CarbonPosterCardView: View {
                         .padding(.vertical, 4)
                         .background(pal.primary, in: Capsule())
                         .lineLimit(1)
+                        .fixedSize(horizontal: true, vertical: false)
                 }
                 Text(poster.subtitle)
                     .font(.system(size: 11, design: .monospaced))
@@ -1828,11 +1837,13 @@ private struct CarbonPosterCardView: View {
                         .font(.system(size: 19.5, weight: .bold))
                         .foregroundStyle(pal.textPrimary)
                         .lineLimit(1)
+                        .minimumScaleFactor(0.78)
                     Text(poster.subtitle)
                         .font(.system(size: 10.5, design: .monospaced))
                         .foregroundStyle(pal.textMuted)
                         .lineLimit(1)
                 }
+                .layoutPriority(1)
                 Spacer(minLength: 6)
                 Text(poster.benefitBadge)
                     .font(.system(size: 9.5, weight: .bold, design: .monospaced))
@@ -1841,6 +1852,7 @@ private struct CarbonPosterCardView: View {
                     .padding(.vertical, 4)
                     .background(pal.primary, in: Capsule())
                     .lineLimit(1)
+                    .fixedSize(horizontal: true, vertical: false)
             }
 
             ZStack {

@@ -240,6 +240,8 @@ struct CarbonTopHeader: View {
                                 .font(CarbonTheme.Typography.headlineMd)
                                 .foregroundStyle(CarbonTheme.onSurface)
                                 .contentTransition(.opacity)
+                                .lineLimit(1)
+                                .minimumScaleFactor(0.88)
                                 .layoutPriority(1)
 
                             if let userName, !userName.isEmpty {
@@ -308,6 +310,7 @@ struct CarbonTopHeader: View {
                     Text(deviceLabel)
                         .font(CarbonTheme.Typography.labelSm)
                         .monospacedDigit()
+                        .lineLimit(1)
                         .foregroundStyle(CarbonTheme.onSurface)
                 }
                 .padding(.horizontal, CarbonTheme.Spacing.md)
@@ -355,16 +358,20 @@ struct CarbonDetailHeader<Trailing: View>: View {
                     .font(CarbonTheme.Typography.headlineMd)
                     .foregroundStyle(CarbonTheme.onSurface)
                     .lineLimit(1)
+                    .minimumScaleFactor(0.85)
                 Text(subtitle)
                     .font(CarbonTheme.Typography.bodySm)
                     .monospacedDigit()
                     .foregroundStyle(CarbonTheme.onSurfaceVariant)
                     .lineLimit(1)
+                    .minimumScaleFactor(0.85)
             }
+            .layoutPriority(1)
 
             Spacer(minLength: 4)
 
             trailing()
+                .fixedSize(horizontal: true, vertical: false)
         }
         .padding(.horizontal, CarbonTheme.Spacing.pageMargin)
         .padding(.vertical, CarbonTheme.Spacing.md)
@@ -388,6 +395,8 @@ struct CarbonStatusBadge: View {
         Text(CarbonTelemetryTranslator.localize(text))
             .font(CarbonTheme.Typography.labelSm)
             .monospacedDigit()
+            .lineLimit(1)
+            .fixedSize(horizontal: true, vertical: false)
             .foregroundStyle(foreground)
             .padding(.horizontal, CarbonTheme.Spacing.sm)
             .padding(.vertical, CarbonTheme.Spacing.xs)

@@ -119,11 +119,13 @@ struct ActivitiesListView: View {
                 Text(tr("本周训练总览", "Weekly Overview"))
                     .font(CarbonTheme.Typography.titleMd)
                     .foregroundStyle(CarbonTheme.onSurface)
+                    .lineLimit(1)
                 Spacer()
                 Text(String(format: "ACWR %.2f", snap.weeklyOverview.acwr))
                     .font(.system(size: 12, weight: .semibold, design: .monospaced))
                     .monospacedDigit()
                     .contentTransition(.numericText())
+                    .lineLimit(1)
                     .foregroundStyle(CarbonTheme.secondary)
             }
 
@@ -153,11 +155,15 @@ struct ActivitiesListView: View {
             Text(label)
                 .font(CarbonTheme.Typography.bodySm)
                 .foregroundStyle(CarbonTheme.onSurfaceVariant)
+                .lineLimit(1)
+                .minimumScaleFactor(0.84)
             Text(value)
                 .font(CarbonTheme.Typography.monoTitleMd)
                 .monospacedDigit()
                 .contentTransition(.numericText())
                 .foregroundStyle(color)
+                .lineLimit(1)
+                .minimumScaleFactor(0.80)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
     }
@@ -240,30 +246,40 @@ struct ActivitiesListView: View {
                     Text(tl(item.title))
                         .font(CarbonTheme.Typography.titleMd)
                         .foregroundStyle(CarbonTheme.onSurface)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.84)
                     Text(tl(item.subtitle))
                         .font(CarbonTheme.Typography.bodySm)
                         .monospacedDigit()
                         .foregroundStyle(CarbonTheme.onSurfaceVariant)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.84)
                 }
+                .layoutPriority(1)
 
-                Spacer()
+                Spacer(minLength: 4)
 
                 if let primaryVal = item.trailingPrimaryValue {
                     VStack(alignment: .trailing, spacing: 2) {
                         Text(tl(primaryVal))
                             .font(CarbonTheme.Typography.monoSm)
                             .monospacedDigit()
+                            .lineLimit(1)
                             .foregroundStyle(CarbonTheme.secondary)
                         if let secVal = item.trailingSecondaryValue {
                             Text(tl(secVal))
                                 .font(CarbonTheme.Typography.bodySm)
                                 .monospacedDigit()
+                                .lineLimit(1)
                                 .foregroundStyle(CarbonTheme.onSurfaceVariant)
                         }
                     }
+                    .fixedSize(horizontal: true, vertical: false)
                 } else if let note = item.trailingNote, !isInteractive {
                     Text(tl(note))
                         .font(CarbonTheme.Typography.bodySm)
+                        .lineLimit(1)
+                        .fixedSize(horizontal: true, vertical: false)
                         .foregroundStyle(CarbonTheme.onSurfaceVariant)
                 } else if isInteractive {
                     Image(systemName: "chevron.right")
@@ -282,6 +298,8 @@ struct ActivitiesListView: View {
                             Text(tl(metric.label))
                                 .font(CarbonTheme.Typography.bodySm)
                                 .foregroundStyle(CarbonTheme.onSurfaceVariant)
+                                .lineLimit(1)
+                                .minimumScaleFactor(0.82)
                             Text(tl(metric.value))
                                 .font(CarbonTheme.Typography.monoSm)
                                 .monospacedDigit()

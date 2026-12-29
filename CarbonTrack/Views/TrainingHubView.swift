@@ -150,6 +150,8 @@ struct TrainingHubView: View {
                 } label: {
                     Text(sec.title)
                         .font(CarbonTheme.Typography.labelSm)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.85)
                         .foregroundStyle(active ? CarbonTheme.onPrimary : CarbonTheme.onSurfaceVariant)
                         .frame(maxWidth: .infinity)
                         .padding(.vertical, 8)
@@ -209,6 +211,8 @@ struct TrainingHubView: View {
                 Text(calendarMonthTitleText)
                     .font(CarbonTheme.Typography.titleMd)
                     .monospacedDigit()
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.88)
                     .foregroundStyle(CarbonTheme.onSurface)
                 Spacer()
 
@@ -295,10 +299,12 @@ struct TrainingHubView: View {
         .carbonCard(topAccent: CarbonTheme.primary)
 
         let selectedDayCard = VStack(alignment: .leading, spacing: CarbonTheme.Spacing.md) {
-            HStack(alignment: .center) {
+            HStack(alignment: .center, spacing: 8) {
                 Text(tr("\(selectedDateISO) 当日记录", "\(selectedDateISO) Schedule"))
                     .font(CarbonTheme.Typography.titleMd)
                     .monospacedDigit()
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.85)
                     .foregroundStyle(CarbonTheme.onSurface)
                 Spacer()
                 if !selectedItems.isEmpty {
@@ -436,7 +442,7 @@ struct TrainingHubView: View {
 
     private func calendarMiniStat(_ label: String, _ val: String, _ tint: Color) -> some View {
         VStack(alignment: .leading, spacing: 2) {
-            Text(label).font(.system(size: 10.5)).foregroundStyle(CarbonTheme.onSurfaceVariant)
+            Text(label).font(.system(size: 10.5)).foregroundStyle(CarbonTheme.onSurfaceVariant).lineLimit(1).minimumScaleFactor(0.82)
             Text(val).font(CarbonTheme.Typography.monoSm).foregroundStyle(tint).lineLimit(1).minimumScaleFactor(0.75)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -445,7 +451,7 @@ struct TrainingHubView: View {
     private func calendarLegend(_ color: Color, _ label: String) -> some View {
         HStack(spacing: 4) {
             Circle().fill(color).frame(width: 6, height: 6)
-            Text(label).font(.system(size: 10.5)).foregroundStyle(CarbonTheme.onSurfaceVariant)
+            Text(label).font(.system(size: 10.5)).foregroundStyle(CarbonTheme.onSurfaceVariant).lineLimit(1)
         }
     }
 
@@ -563,20 +569,22 @@ struct TrainingHubView: View {
             if let hero = recommendedWorkout {
                 let heroTint = hero.category.tint
                 VStack(alignment: .leading, spacing: 12) {
-                    HStack(alignment: .center) {
+                    HStack(alignment: .center, spacing: 8) {
                         HStack(spacing: 5) {
                             Image(systemName: "sparkles")
                                 .font(.system(size: 11.5, weight: .bold))
                                 .foregroundStyle(heroTint)
-                            Text(tr("今日推荐 · 匹配准备度 \(snap.readiness.score)", "Recommended · Readiness \(snap.readiness.score)"))
+                            Text(tr("今日推荐 · 匹配准备度 \(snap.readiness.score)", "Today Pick · Readiness \(snap.readiness.score)"))
                                 .font(.system(size: 11, weight: .bold, design: .monospaced))
+                                .lineLimit(1)
+                                .minimumScaleFactor(0.85)
                                 .foregroundStyle(heroTint)
                         }
                         .padding(.horizontal, 8)
                         .padding(.vertical, 4)
                         .background(heroTint.opacity(0.14), in: Capsule())
 
-                        Spacer()
+                        Spacer(minLength: 4)
 
                         Button {
                             CarbonHaptics.tapLight()
@@ -587,7 +595,9 @@ struct TrainingHubView: View {
                                     .font(.system(size: 10.5, weight: .heavy))
                                 Text(tr("新建间歇", "New Workout"))
                                     .font(.system(size: 11.5, weight: .bold))
+                                    .lineLimit(1)
                             }
+                            .fixedSize(horizontal: true, vertical: false)
                             .foregroundStyle(CarbonTheme.onPrimary)
                             .padding(.horizontal, 10)
                             .padding(.vertical, 6)
@@ -660,9 +670,10 @@ struct TrainingHubView: View {
             } else {
                 HStack {
                     VStack(alignment: .leading, spacing: 4) {
-                        Text(tr("结构化课表工坊", "Structured Workouts Studio"))
+                        Text(tr("结构化课表工坊", "Workout Studio"))
                             .font(CarbonTheme.Typography.titleMd)
                             .foregroundStyle(CarbonTheme.onSurface)
+                            .lineLimit(1)
                         Text(tr("自定义配速间歇课表并一键推送至 \(snap.deviceModelCode)", "Build pace intervals and push directly to \(snap.deviceModelCode)"))
                             .font(CarbonTheme.Typography.bodySm)
                             .foregroundStyle(CarbonTheme.onSurfaceVariant)
@@ -686,11 +697,12 @@ struct TrainingHubView: View {
 
             // 2. Category Filter Chips + Deduplicated Count Header
             if !allDeduped.isEmpty {
-                HStack {
+                HStack(spacing: 8) {
                     Text(tr("我的课表库", "Workout Library"))
                         .font(CarbonTheme.Typography.titleMd)
                         .foregroundStyle(CarbonTheme.onSurface)
-                    Spacer()
+                        .lineLimit(1)
+                    Spacer(minLength: 4)
                     let mergedAway = max(0, snap.structuredWorkouts.count - allDeduped.count)
                     Text(
                         mergedAway > 0
@@ -698,6 +710,7 @@ struct TrainingHubView: View {
                             : tr("共 \(allDeduped.count) 节", "\(allDeduped.count) workouts")
                     )
                         .font(.system(size: 11, design: .monospaced))
+                        .lineLimit(1)
                         .foregroundStyle(CarbonTheme.onSurfaceVariant)
                 }
 
@@ -872,15 +885,19 @@ struct TrainingHubView: View {
         return VStack(alignment: .leading, spacing: CarbonTheme.Spacing.section) {
             // PB & Personal Records Hall
             VStack(alignment: .leading, spacing: CarbonTheme.Spacing.md) {
-                HStack {
+                HStack(spacing: 8) {
                     Image(systemName: "trophy.fill")
                         .foregroundStyle(CarbonTheme.tertiary)
                     Text(tr("个人纪录与最佳殿堂 (PB)", "Personal Records (PB)"))
                         .font(CarbonTheme.Typography.titleMd)
                         .foregroundStyle(CarbonTheme.onSurface)
-                    Spacer()
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.85)
+                        .layoutPriority(1)
+                    Spacer(minLength: 4)
                     Text(tr("共 \(filteredPRs.count) 项", "\(filteredPRs.count) PRs"))
                         .font(CarbonTheme.Typography.monoSm)
+                        .lineLimit(1)
                         .foregroundStyle(CarbonTheme.onSurfaceVariant)
                 }
 
@@ -1023,13 +1040,17 @@ struct TrainingHubView: View {
 
             // Daily Step Goal Quick Editor
             VStack(alignment: .leading, spacing: CarbonTheme.Spacing.md) {
-                HStack {
+                HStack(spacing: 8) {
                     Text(tr("每日步数目标设定", "Daily Step Goal"))
                         .font(CarbonTheme.Typography.titleMd)
                         .foregroundStyle(CarbonTheme.onSurface)
-                    Spacer()
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.85)
+                    Spacer(minLength: 4)
                     Text(tr("\(snap.steps.formattedGoal) 步/天", "\(snap.steps.formattedGoal) / day"))
                         .font(CarbonTheme.Typography.monoTitleMd)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.85)
                         .foregroundStyle(CarbonTheme.primary)
                 }
 
@@ -1055,20 +1076,26 @@ struct TrainingHubView: View {
             // Earned Garmin Badges
             if !snap.earnedBadges.isEmpty {
                 VStack(alignment: .leading, spacing: CarbonTheme.Spacing.md) {
-                    HStack {
+                    HStack(spacing: 8) {
                         Image(systemName: "medal.star.fill")
                             .foregroundStyle(CarbonTheme.primary)
-                        Text(tr("已解锁佳明徽章墙", "Earned Garmin Badges"))
+                        Text(tr("已解锁佳明徽章墙", "Garmin Badges"))
                             .font(CarbonTheme.Typography.titleMd)
                             .foregroundStyle(CarbonTheme.onSurface)
-                        Spacer()
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.85)
+                            .layoutPriority(1)
+                        Spacer(minLength: 4)
                         if let lvl = snap.userLevel {
                             Text(tr("\(lvl.shortBadgeText) · \(GarminFormatter.groupedInteger(lvl.totalPoints)) 分 · \(snap.earnedBadges.count) 枚", "\(lvl.shortBadgeText) · \(GarminFormatter.groupedInteger(lvl.totalPoints)) pts · \(snap.earnedBadges.count)"))
                                 .font(Font(UIFont.monospacedSystemFont(ofSize: 11.5, weight: .semibold)))
+                                .lineLimit(1)
+                                .minimumScaleFactor(0.82)
                                 .foregroundStyle(CarbonTheme.tertiary)
                         } else {
                             Text(tr("共 \(snap.earnedBadges.count) 枚", "\(snap.earnedBadges.count) badges"))
                                 .font(CarbonTheme.Typography.bodySm)
+                                .lineLimit(1)
                                 .foregroundStyle(CarbonTheme.onSurfaceVariant)
                         }
                     }

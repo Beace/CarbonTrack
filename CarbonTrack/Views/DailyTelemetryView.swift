@@ -114,7 +114,7 @@ struct DailyTelemetryView: View {
                         .font(.system(size: 15))
                         .foregroundStyle(CarbonTheme.hr)
                         .symbolEffect(.bounce, value: snap.heartRate.currentBPM)
-                    Text(tr("全天连续心率", "Continuous Heart Rate"))
+                    Text(tr("全天连续心率", "Continuous HR"))
                         .font(CarbonTheme.Typography.titleMd)
                         .foregroundStyle(CarbonTheme.onSurface)
                         .lineLimit(1)
@@ -132,7 +132,7 @@ struct DailyTelemetryView: View {
                     store.presentLandscapeChart(
                         TelemetryLandscapeChartSpec(
                             id: "daily-hr",
-                            title: tr("全天连续心率", "Continuous Heart Rate"),
+                            title: tr("全天连续心率", "Continuous HR"),
                             subtitle: tl(snap.shortDateText),
                             sfSymbol: "heart.fill",
                             accentColor: CarbonTheme.hr,
@@ -314,17 +314,19 @@ struct DailyTelemetryView: View {
         let selectedBucket = snap.steps.bars.first(where: { $0.id == selectedBarID })
 
         return VStack(alignment: .leading, spacing: CarbonTheme.Spacing.md) {
-            HStack {
-                Text(tr("分段步数与强度", "Segmented Steps & Intensity"))
+            HStack(spacing: 8) {
+                Text(tr("分段步数与强度", "Steps & Intensity"))
                     .font(CarbonTheme.Typography.titleMd)
                     .foregroundStyle(CarbonTheme.onSurface)
                     .lineLimit(1)
                     .minimumScaleFactor(0.85)
-                Spacer()
+                    .layoutPriority(1)
+                Spacer(minLength: 4)
                 if let selectedBucket {
                     Text(tr("选中段 \(GarminFormatter.groupedInteger(selectedBucket.steps)) 步", "Segment \(GarminFormatter.groupedInteger(selectedBucket.steps)) steps"))
                         .font(CarbonTheme.Typography.monoSm)
                         .monospacedDigit()
+                        .lineLimit(1)
                         .foregroundStyle(CarbonTheme.primary)
                         .transition(.opacity)
                 } else {
@@ -332,6 +334,7 @@ struct DailyTelemetryView: View {
                         .font(CarbonTheme.Typography.monoSm)
                         .monospacedDigit()
                         .contentTransition(.numericText())
+                        .lineLimit(1)
                         .foregroundStyle(CarbonTheme.secondary)
                 }
             }
@@ -465,11 +468,15 @@ struct DailyTelemetryView: View {
             Text(label)
                 .font(CarbonTheme.Typography.bodySm)
                 .foregroundStyle(CarbonTheme.onSurfaceVariant)
+                .lineLimit(1)
+                .minimumScaleFactor(0.82)
             Text(value)
                 .font(CarbonTheme.Typography.monoSm)
                 .monospacedDigit()
                 .contentTransition(.numericText())
                 .foregroundStyle(color)
+                .lineLimit(1)
+                .minimumScaleFactor(0.82)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
     }

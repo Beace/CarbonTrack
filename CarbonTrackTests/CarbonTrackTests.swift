@@ -797,6 +797,18 @@ struct CarbonTrackTests {
         #expect(CarbonTelemetryTranslator.localize("平衡") == "Balanced")
         #expect(CarbonTelemetryTranslator.localize("12月29日 周四") == "Dec 29 Thu")
         #expect(CarbonTelemetryTranslator.localize("杠铃卧推") == "Barbell Bench Press")
+        #expect(CarbonTelemetryTranslator.localize("VO2 Max 待户外校准") == "VO2 Max Pending")
+        #expect(CarbonTelemetryTranslator.localize("夜间深度与 REM 充能") == "Deep & REM Sleep")
+        #expect(CarbonTelemetryTranslator.localize("日常活动与压力消耗") == "Daily Activity & Stress")
+        for kind in HomeMetricKind.allCases {
+            #expect(kind.title.count <= 16)
+            #expect(TelemetryLandscapeChartModal.todayCurveTitle(for: kind).count <= 22)
+        }
+        for style in PosterLayoutStyle.allCases {
+            for domain in PosterSportDomain.allCases {
+                #expect(style.localizedTitle(for: domain).count <= 12)
+            }
+        }
 
         CarbonLanguageController.persistMode(.zhHans, to: defaults)
         #expect(CarbonLanguageController.syncFromDefaults(defaults, preferredLanguages: ["en-US"]) == .zhHans)

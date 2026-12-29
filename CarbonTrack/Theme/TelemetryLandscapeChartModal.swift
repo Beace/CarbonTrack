@@ -322,6 +322,7 @@ struct TelemetryLandscapeChartModal: View {
                     .font(CarbonTheme.Typography.titleMd)
                     .foregroundStyle(CarbonTheme.onSurface)
                     .lineLimit(1)
+                    .minimumScaleFactor(0.85)
                     .layoutPriority(1)
 
                 if !resolvedSubtitle.isEmpty {
@@ -681,10 +682,10 @@ struct TelemetryLandscapeChartModal: View {
 
     nonisolated static func todayCurveTitle(for metric: HomeMetricKind) -> String {
         switch metric {
-        case .heartRate: tr("今日连续心率", "Today Continuous HR")
-        case .stress: tr("今日连续压力", "Today Continuous Stress")
-        case .bodyBattery: tr("今日电量充放曲线", "Today Body Battery")
-        case .spo2: tr("今日连续呼吸与血氧", "Today SpO2 & Respiration")
+        case .heartRate: tr("今日连续心率", "Continuous HR")
+        case .stress: tr("今日连续压力", "Continuous Stress")
+        case .bodyBattery: tr("今日电量充放曲线", "Body Battery Curve")
+        case .spo2: tr("今日连续呼吸与血氧", "Respiration & SpO2")
         default: tr("今日\(metric.title)曲线", "Today \(metric.title)")
         }
     }

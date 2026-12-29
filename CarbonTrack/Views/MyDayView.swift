@@ -128,7 +128,7 @@ struct MyDayView: View {
         }
 
         return VStack(alignment: .leading, spacing: CarbonTheme.Spacing.md) {
-            HStack {
+            HStack(spacing: 8) {
                 HStack(spacing: 6) {
                     Image(systemName: "sparkles")
                         .font(.system(size: 14, weight: .bold))
@@ -136,16 +136,21 @@ struct MyDayView: View {
                     Text(tr("综合训练准备度", "Training Readiness"))
                         .font(CarbonTheme.Typography.titleMd)
                         .foregroundStyle(CarbonTheme.onSurface)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.86)
+                        .layoutPriority(1)
                     if r.isSynthesizedForFR255 {
-                        Text(tr("FR255 越级合成", "FR255 Synthesized"))
+                        Text(tr("FR255 越级合成", "FR255 · 6F"))
                             .font(.system(size: 10, weight: .bold, design: .monospaced))
+                            .lineLimit(1)
+                            .fixedSize(horizontal: true, vertical: false)
                             .foregroundStyle(CarbonTheme.primary)
                             .padding(.horizontal, 6)
                             .padding(.vertical, 2)
                             .background(CarbonTheme.primary.opacity(0.14), in: Capsule())
                     }
                 }
-                Spacer()
+                Spacer(minLength: 4)
                 CarbonStatusBadge(
                     text: r.tierLabel,
                     background: tierTint.opacity(0.20),
@@ -184,6 +189,8 @@ struct MyDayView: View {
                         Text(tl(fac.label))
                             .font(.system(size: 10))
                             .foregroundStyle(CarbonTheme.onSurfaceVariant)
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.85)
                         HStack(spacing: 4) {
                             Circle()
                                 .fill(fac.score >= 75 ? CarbonTheme.secondary : (fac.score >= 55 ? CarbonTheme.tertiary : CarbonTheme.hr))
@@ -215,10 +222,12 @@ struct MyDayView: View {
                 Text(tr("今日焦点", "Today's Focus"))
                     .font(CarbonTheme.Typography.titleMd)
                     .foregroundStyle(CarbonTheme.onSurface)
+                    .lineLimit(1)
                 Spacer()
                 Text(tl(snap.dateHeaderText))
                     .font(CarbonTheme.Typography.bodySm)
                     .foregroundStyle(CarbonTheme.onSurfaceVariant)
+                    .lineLimit(1)
             }
             .carbonStagger(0)
 
@@ -242,7 +251,10 @@ struct MyDayView: View {
                             Text(tr("身体电量", "Body Battery"))
                                 .font(CarbonTheme.Typography.titleMd)
                                 .foregroundStyle(CarbonTheme.onSurface)
+                                .lineLimit(1)
+                                .minimumScaleFactor(0.88)
                         }
+                        .layoutPriority(1)
                         Spacer()
                         HStack(spacing: 6) {
                             CarbonStatusBadge(text: snap.bodyBattery.statusLabel)
@@ -265,10 +277,10 @@ struct MyDayView: View {
                                     .monospacedDigit()
                                     .foregroundStyle(CarbonTheme.onSurfaceVariant)
                             }
-                            HStack(spacing: CarbonTheme.Spacing.sm) {
-                                Text(tr("+\(snap.bodyBattery.sleepCharge) 充能", "+\(snap.bodyBattery.sleepCharge) Charged"))
+                            HStack(spacing: 6) {
+                                Text(tr("+\(snap.bodyBattery.sleepCharge) 充能", "+\(snap.bodyBattery.sleepCharge) Chg"))
                                     .foregroundStyle(CarbonTheme.secondary)
-                                Text(tr("-\(abs(snap.bodyBattery.activityDrain)) 耗能", "-\(abs(snap.bodyBattery.activityDrain)) Drained"))
+                                Text(tr("-\(abs(snap.bodyBattery.activityDrain)) 耗能", "-\(abs(snap.bodyBattery.activityDrain)) Drain"))
                                     .foregroundStyle(CarbonTheme.onSurfaceVariant)
                                 if let sampleClock = snap.bodyBattery.latestSampleTimeText {
                                     Text(tr("· 采样 \(sampleClock)", "· \(sampleClock)"))
@@ -277,6 +289,8 @@ struct MyDayView: View {
                             }
                             .font(CarbonTheme.Typography.bodySm)
                             .monospacedDigit()
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.82)
                         }
 
                         Spacer(minLength: 4)
@@ -320,11 +334,16 @@ struct MyDayView: View {
                             Text(tr("训练负荷", "Training Load"))
                                 .font(CarbonTheme.Typography.titleMd)
                                 .foregroundStyle(CarbonTheme.onSurface)
+                                .lineLimit(1)
+                                .minimumScaleFactor(0.88)
                         }
+                        .layoutPriority(1)
                         Spacer()
                         HStack(spacing: 6) {
                             Text(tl(snap.trainingStatus.shortStatusWord))
                                 .font(CarbonTheme.Typography.labelSm)
+                                .lineLimit(1)
+                                .fixedSize(horizontal: true, vertical: false)
                                 .foregroundStyle(CarbonTheme.secondary)
                             Image(systemName: "chevron.right")
                                 .font(.system(size: 12, weight: .semibold))
@@ -372,6 +391,8 @@ struct MyDayView: View {
                             .font(CarbonTheme.Typography.bodySm)
                             .monospacedDigit()
                             .foregroundStyle(CarbonTheme.onSurfaceVariant)
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.82)
                     }
                 }
                 .carbonCard()
@@ -388,10 +409,12 @@ struct MyDayView: View {
                 Text(tr("概览指标", "At a Glance"))
                     .font(CarbonTheme.Typography.titleMd)
                     .foregroundStyle(CarbonTheme.onSurface)
+                    .lineLimit(1)
                 Spacer()
-                Text(tr("点击查看多周期趋势曲线", "Tap for multi-range trends"))
+                Text(tr("点击查看多周期趋势曲线", "Multi-Range Trends"))
                     .font(CarbonTheme.Typography.bodySm)
                     .foregroundStyle(CarbonTheme.primary)
+                    .lineLimit(1)
             }
             .carbonStagger(3)
 
@@ -744,7 +767,10 @@ struct MyDayView: View {
                         Text(tr("睡眠分数", "Sleep Score"))
                             .font(CarbonTheme.Typography.titleMd)
                             .foregroundStyle(CarbonTheme.onSurface)
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.88)
                     }
+                    .layoutPriority(1)
                     Spacer()
                     HStack(spacing: 6) {
                         Text("HRV \(snap.hrv.lastNightAvgMs) ms")
@@ -802,10 +828,14 @@ struct MyDayView: View {
                     Text(tr("睡眠教练：今晚建议 \(snap.sleep.coach.recommendedDurationText)", "Sleep Coach: Tonight \(snap.sleep.coach.recommendedDurationText)"))
                         .font(.system(size: 11, weight: .semibold))
                         .foregroundStyle(CarbonTheme.onSurface)
-                    Spacer()
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.84)
+                    Spacer(minLength: 4)
                     if snap.sleep.coach.totalNapMinutes > 0 {
                         Text(tr("小睡 \(snap.sleep.coach.totalNapMinutes)m", "Nap \(snap.sleep.coach.totalNapMinutes)m"))
                             .font(.system(size: 10.5, weight: .bold, design: .monospaced))
+                            .lineLimit(1)
+                            .fixedSize(horizontal: true, vertical: false)
                             .foregroundStyle(CarbonTheme.secondary)
                             .padding(.horizontal, 7)
                             .padding(.vertical, 2)
@@ -844,6 +874,8 @@ struct MyDayView: View {
                     Text(tr("最低 \(snap.spo2Respiration.lowestSpO2)% · 睡眠 \(snap.spo2Respiration.sleepSpO2)%", "Low \(snap.spo2Respiration.lowestSpO2)% · Sleep \(snap.spo2Respiration.sleepSpO2)%"))
                         .font(.system(size: 11, design: .monospaced))
                         .foregroundStyle(CarbonTheme.onSurfaceVariant)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.82)
 
                     Spacer(minLength: 2)
 
@@ -851,10 +883,13 @@ struct MyDayView: View {
                         Text(tr(String(format: "睡眠呼吸 %.1f", snap.spo2Respiration.sleepRespiration), String(format: "Sleep Resp %.1f", snap.spo2Respiration.sleepRespiration)))
                             .font(.system(size: 11, weight: .semibold, design: .monospaced))
                             .foregroundStyle(CarbonTheme.onSurface)
-                        Spacer()
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.84)
+                        Spacer(minLength: 2)
                         Text(tr("次/分", "brpm"))
                             .font(.system(size: 10))
                             .foregroundStyle(CarbonTheme.onSurfaceVariant)
+                            .lineLimit(1)
                     }
                 }
                 .frame(minHeight: 154)
@@ -880,6 +915,8 @@ struct MyDayView: View {
                                 .font(.system(size: 11, design: .monospaced))
                                 .foregroundStyle(CarbonTheme.onSurfaceVariant)
                         }
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.80)
 
                         AnimatedSegmentedBar(
                             segments: [
@@ -932,7 +969,7 @@ struct MyDayView: View {
 
     private var conditioningGridSection: some View {
         VStack(alignment: .leading, spacing: CarbonTheme.Spacing.md) {
-            HStack {
+            HStack(spacing: 8) {
                 HStack(spacing: 6) {
                     Image(systemName: "star.fill")
                         .font(.system(size: 12, weight: .bold))
@@ -940,11 +977,15 @@ struct MyDayView: View {
                     Text(tr("身体与体能核心", "Body & Conditioning"))
                         .font(CarbonTheme.Typography.titleMd)
                         .foregroundStyle(CarbonTheme.onSurface)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.88)
                 }
-                Spacer()
-                Text(tr("重点关注 · 点击看年度趋势", "Key Metrics · Annual Trends"))
+                .layoutPriority(1)
+                Spacer(minLength: 4)
+                Text(tr("重点关注 · 点击看年度趋势", "Annual Trends"))
                     .font(CarbonTheme.Typography.bodySm)
                     .foregroundStyle(CarbonTheme.primary)
+                    .lineLimit(1)
             }
             .carbonStagger(1)
 
@@ -1045,6 +1086,8 @@ struct MyDayView: View {
                             Text(tr("生理体能年龄", "Physiological Age"))
                                 .font(.system(size: 11))
                                 .foregroundStyle(CarbonTheme.onSurfaceVariant)
+                                .lineLimit(1)
+                                .minimumScaleFactor(0.85)
                         }
 
                         HStack {
@@ -1093,6 +1136,7 @@ struct MyDayView: View {
                 .font(CarbonTheme.Typography.titleMd)
                 .foregroundStyle(CarbonTheme.onSurface)
                 .lineLimit(1)
+                .minimumScaleFactor(0.84)
             Spacer(minLength: 2)
             Image(systemName: "chevron.right")
                 .font(.system(size: 11, weight: .semibold))

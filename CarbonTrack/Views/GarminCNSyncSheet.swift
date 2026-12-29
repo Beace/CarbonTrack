@@ -154,10 +154,11 @@ struct GarminCNSyncSheet: View {
                 Spacer()
                 Text(
                     store.languageMode == .system
-                        ? tr("跟随系统 · 当前中文", "System · English Fallback")
+                        ? tr("跟随系统 · 当前中文", "System (English)")
                         : "\(store.resolvedLanguage.displayName)"
                 )
                 .font(CarbonTheme.Typography.bodySm)
+                .lineLimit(1)
                 .foregroundStyle(CarbonTheme.onSurfaceVariant)
             }
 
@@ -268,7 +269,7 @@ struct GarminCNSyncSheet: View {
                         store.isConnectedToGarminCN
                             ? tr(
                                 "已连接\(activeRegion.displayName) (\(activeRegion.domainSuffix))",
-                                "Connected · \(activeRegion.displayName) (\(activeRegion.domainSuffix))"
+                                "Connected · \(activeRegion.displayName)"
                             )
                             : tr("当前为离线演示模式", "Offline Demo Mode")
                     )
@@ -599,16 +600,19 @@ struct GarminCNSyncSheet: View {
     private var historyCacheAndICloudCard: some View {
         let status = store.iCloudStatus
         return VStack(alignment: .leading, spacing: CarbonTheme.Spacing.md) {
-            HStack {
+            HStack(spacing: 8) {
                 HStack(spacing: 6) {
                     Image(systemName: status.isCloudEnabled ? "icloud.fill" : "externaldrive.fill.badge.checkmark")
                         .font(.system(size: 14, weight: .semibold))
                         .foregroundStyle(status.isCloudEnabled ? CarbonTheme.secondary : CarbonTheme.primary)
-                    Text(tr("历史曲线缓存与 iCloud 同步", "Curve Cache & iCloud Sync"))
+                    Text(tr("历史曲线缓存与 iCloud 同步", "History Cache & iCloud"))
                         .font(CarbonTheme.Typography.titleMd)
                         .foregroundStyle(CarbonTheme.onSurface)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.85)
                 }
-                Spacer()
+                .layoutPriority(1)
+                Spacer(minLength: 4)
                 CarbonStatusBadge(
                     text: status.badgeText,
                     background: status.isCloudEnabled ? CarbonTheme.secondaryContainer : CarbonTheme.surfaceContainerHigh,
@@ -751,10 +755,14 @@ struct GarminCNSyncSheet: View {
         VStack(alignment: .leading, spacing: 2) {
             Text(label)
                 .font(.system(size: 10))
+                .lineLimit(1)
+                .minimumScaleFactor(0.82)
                 .foregroundStyle(CarbonTheme.onSurfaceVariant)
             Text(value)
                 .font(CarbonTheme.Typography.monoSm)
                 .monospacedDigit()
+                .lineLimit(1)
+                .minimumScaleFactor(0.82)
                 .foregroundStyle(CarbonTheme.onSurface)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -773,11 +781,13 @@ struct GarminCNSyncSheet: View {
                     showAdvancedTokenInput.toggle()
                 }
             } label: {
-                HStack {
+                HStack(spacing: 8) {
                     Text(tr("高级连接方式 (Personal API Key / ST 票据)", "Advanced Auth (API Key / ST Ticket)"))
                         .font(CarbonTheme.Typography.labelLg)
                         .foregroundStyle(CarbonTheme.onSurface)
-                    Spacer()
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.85)
+                    Spacer(minLength: 4)
                     Image(systemName: showAdvancedTokenInput ? "chevron.up" : "chevron.down")
                         .font(.system(size: 12, weight: .semibold))
                         .foregroundStyle(CarbonTheme.onSurfaceVariant)

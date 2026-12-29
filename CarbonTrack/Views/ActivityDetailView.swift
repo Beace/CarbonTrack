@@ -175,7 +175,7 @@ struct ActivityDetailView: View {
 
     private func benefitAndWeatherStrip(_ detail: RunningActivityDetail) -> some View {
         VStack(alignment: .leading, spacing: 8) {
-            HStack {
+            HStack(spacing: 8) {
                 HStack(spacing: 6) {
                     Image(systemName: "flame.fill")
                         .font(.system(size: 13))
@@ -183,11 +183,16 @@ struct ActivityDetailView: View {
                     Text(tl(detail.primaryBenefitText))
                         .font(CarbonTheme.Typography.labelLg)
                         .foregroundStyle(CarbonTheme.onSurface)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.85)
                 }
-                Spacer()
+                .layoutPriority(1)
+                Spacer(minLength: 4)
                 Text(tr(String(format: "有氧 TE %.1f · 无氧 TE %.1f", detail.aerobicTEScore, detail.anaerobicTEScore), String(format: "Aer TE %.1f · Anaer TE %.1f", detail.aerobicTEScore, detail.anaerobicTEScore)))
                     .font(CarbonTheme.Typography.monoSm)
                     .monospacedDigit()
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.85)
                     .foregroundStyle(CarbonTheme.secondary)
             }
 
@@ -199,11 +204,15 @@ struct ActivityDetailView: View {
                             .foregroundStyle(CarbonTheme.tertiary)
                         Text(weather.summaryLine)
                             .font(.system(size: 11.5))
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.82)
                             .foregroundStyle(CarbonTheme.onSurfaceVariant)
                     }
                 } else {
                     Text(tr("\(detail.caloriesText) · 爬升 \(detail.elevationGainText) · 峰值心率 \(detail.maxHRText)", "\(detail.caloriesText) · Elev \(detail.elevationGainText) · Max HR \(detail.maxHRText)"))
                         .font(.system(size: 11.5, design: .monospaced))
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.82)
                         .foregroundStyle(CarbonTheme.onSurfaceVariant)
                 }
             }
@@ -219,6 +228,8 @@ struct ActivityDetailView: View {
                 Text(tl(detail.primaryMetricLabel))
                     .font(CarbonTheme.Typography.bodySm)
                     .foregroundStyle(CarbonTheme.onSurfaceVariant)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.82)
                 Text(detail.distanceText)
                     .font(CarbonTheme.Typography.monoTitleMd)
                     .monospacedDigit()
@@ -233,10 +244,14 @@ struct ActivityDetailView: View {
                 Text(detail.routePoints.isEmpty ? tr("训练用时", "Duration") : tr("移动用时", "Moving Time"))
                     .font(CarbonTheme.Typography.bodySm)
                     .foregroundStyle(CarbonTheme.onSurfaceVariant)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.82)
                 Text(detail.movingDurationText)
                     .font(CarbonTheme.Typography.monoTitleMd)
                     .monospacedDigit()
                     .foregroundStyle(CarbonTheme.onSurface)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.8)
             }
             .carbonCard(padding: CarbonTheme.Spacing.md)
 
@@ -244,6 +259,8 @@ struct ActivityDetailView: View {
                 Text(tl(detail.thirdMetricLabel))
                     .font(CarbonTheme.Typography.bodySm)
                     .foregroundStyle(CarbonTheme.onSurfaceVariant)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.82)
                 Text(detail.avgPaceText)
                     .font(CarbonTheme.Typography.monoTitleMd)
                     .monospacedDigit()
@@ -290,7 +307,7 @@ struct ActivityDetailView: View {
 
         return VStack(alignment: .leading, spacing: CarbonTheme.Spacing.md) {
             HStack(spacing: 8) {
-                Text(tr("多通道遥测曲线", "Multi-Channel Telemetry"))
+                Text(tr("多通道遥测曲线", "Telemetry Channels"))
                     .font(CarbonTheme.Typography.titleMd)
                     .foregroundStyle(CarbonTheme.onSurface)
                     .lineLimit(1)
@@ -381,11 +398,15 @@ struct ActivityDetailView: View {
                 Text(tl(detail.hrRangeLegend))
                     .font(CarbonTheme.Typography.bodySm)
                     .foregroundStyle(CarbonTheme.hr)
-                Spacer()
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.84)
+                Spacer(minLength: 6)
                 if let lo = secValues.min(), let hi = secValues.max() {
                     Text("● \(activeChannel.displayTitle) (\(Int(lo.rounded()))–\(Int(hi.rounded())) \(secUnit))")
                         .font(CarbonTheme.Typography.bodySm)
                         .foregroundStyle(secColor)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.84)
                 }
             }
         }
@@ -399,6 +420,7 @@ struct ActivityDetailView: View {
             Text(tr("心率五区间时长 (Z1–Z5)", "Heart Rate Zones (Z1–Z5)"))
                 .font(CarbonTheme.Typography.titleMd)
                 .foregroundStyle(CarbonTheme.onSurface)
+                .lineLimit(1)
 
             VStack(spacing: CarbonTheme.Spacing.sm) {
                 ForEach(Array(detail.hrZones.enumerated()), id: \.element.id) { idx, zone in
@@ -419,13 +441,17 @@ struct ActivityDetailView: View {
 
     private func dynamicsAndGearCard(_ detail: RunningActivityDetail) -> some View {
         VStack(alignment: .leading, spacing: CarbonTheme.Spacing.md) {
-            HStack {
-                Text(tr("跑姿动力学与能耗", "Running Dynamics & Energy"))
+            HStack(spacing: 8) {
+                Text(tr("跑姿动力学与能耗", "Running Dynamics"))
                     .font(CarbonTheme.Typography.titleMd)
                     .foregroundStyle(CarbonTheme.onSurface)
-                Spacer()
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.85)
+                    .layoutPriority(1)
+                Spacer(minLength: 4)
                 Text(tr("\(detail.caloriesText) · 爬升 \(detail.elevationGainText)", "\(detail.caloriesText) · Elev \(detail.elevationGainText)"))
                     .font(CarbonTheme.Typography.monoSm)
+                    .lineLimit(1)
                     .foregroundStyle(CarbonTheme.secondary)
             }
 
