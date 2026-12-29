@@ -2252,8 +2252,9 @@ enum GarminCNAPIClient {
             let id = GarminJSON.int(raw["activityId"]).map(String.init)
                 ?? GarminJSON.string(raw["activityId"])
                 ?? "act-\(index)"
-            let name = GarminJSON.string(raw["activityName"]) ?? "佳明运动"
             let typeKey = (GarminJSON.string(GarminJSON.dict(raw["activityType"])?["typeKey"]) ?? "").lowercased()
+            let rawName = GarminJSON.string(raw["activityName"]) ?? "佳明运动"
+            let name = GarminFormatter.normalizedActivityTitle(rawName, sportTypeKey: typeKey)
 
             let startDate = parseGarminActivityDate(raw) ?? referenceDate
             if startDate >= sevenDaysAgo {
@@ -2281,7 +2282,10 @@ enum GarminCNAPIClient {
             let totalSets = GarminJSON.int(raw["ActiveSets"]) ?? GarminJSON.int(raw["activeSets"]) ?? GarminJSON.int(raw["totalSets"])
             let totalReps = GarminJSON.int(raw["totalReps"])
 
-            let (symbol, accent): (String, MetricAccentRole) = if isRun {
+            let isTreadmill = typeKey.contains("treadmill") || typeKey == "indoor_running" || typeKey == "virtual_run"
+            let (symbol, accent): (String, MetricAccentRole) = if isTreadmill {
+                ("figure.run.treadmill", .primary)
+            } else if isRun {
                 ("figure.run", .primary)
             } else if isStrength {
                 ("dumbbell.fill", .tertiary)
@@ -2400,10 +2404,11 @@ enum GarminCNAPIClient {
         weatherDict: [String: Any]? = nil
     ) -> RunningActivityDetail {
         let summary = GarminJSON.dict(activityDict?["summaryDTO"]) ?? activityDict ?? [:]
-        let title = GarminJSON.string(activityDict?["activityName"]) ?? fallbackItem?.title ?? "运动详情"
         let sportKey = (GarminJSON.string(GarminJSON.dict(activityDict?["activityTypeDTO"])?["typeKey"])
             ?? fallbackItem?.sportTypeKey
             ?? "running").lowercased()
+        let rawTitle = GarminJSON.string(activityDict?["activityName"]) ?? fallbackItem?.title ?? "运动详情"
+        let title = GarminFormatter.normalizedActivityTitle(rawTitle, sportTypeKey: sportKey)
         let isCycling = sportKey.contains("cycl") || sportKey.contains("bik")
         let isStairOrClimb = sportKey.contains("stair") || sportKey.contains("floor")
 

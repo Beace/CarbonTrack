@@ -800,6 +800,29 @@ struct CarbonTrackTests {
         #expect(CarbonTelemetryTranslator.localize("VO2 Max 待户外校准") == "VO2 Max Pending")
         #expect(CarbonTelemetryTranslator.localize("夜间深度与 REM 充能") == "Deep & REM Sleep")
         #expect(CarbonTelemetryTranslator.localize("日常活动与压力消耗") == "Daily Activity & Stress")
+
+        // 5. Sport-aware DSW treadmill title normalization + zero-CJK English translation across real Garmin strings
+        #expect(GarminFormatter.normalizedActivityTitle("基础训练", sportTypeKey: "treadmill_running") == "跑步机")
+        #expect(GarminFormatter.normalizedActivityTitle("节奏训练", sportTypeKey: "treadmill_running") == "跑步机 · 节奏训练")
+        #expect(GarminFormatter.normalizedActivityTitle("基础训练", sportTypeKey: "running") == "户外跑步")
+        #expect(CarbonTelemetryTranslator.localize("跑步机") == "Treadmill Run")
+        #expect(CarbonTelemetryTranslator.localize("跑步机 · 节奏训练") == "Treadmill · Tempo Run")
+        #expect(CarbonTelemetryTranslator.localize("16:51 · 12 圈自动计圈") == "16:51 · 12 Auto-Laps")
+        #expect(CarbonTelemetryTranslator.localize("18:01 · 动作识别 37 组") == "18:01 · 37 Auto-Sets")
+        #expect(CarbonTelemetryTranslator.localize("杭州市 网球") == "Hangzhou · Tennis")
+        #expect(CarbonTelemetryTranslator.localize("杭州市 徒步") == "Hangzhou · Hiking")
+        #expect(CarbonTelemetryTranslator.localize("上海市 自行车") == "Shanghai · Cycling")
+        let realSnapshotSamples = [
+            "跑步机", "16:51 · 12 圈自动计圈", "18:01 · 动作识别 37 组", "热量", "爬楼机",
+            "杭州市 网球", "网球", "杭州市 徒步", "上海市 自行车", "30分钟强度：心率区间1",
+            "基准跑", "节奏跑", "轻松跑", "计时赛\n竭尽全力！", "重复速度",
+            "热身、重复快速跑和慢跑，然后放松。", "未记录步频", "传感器未记录触地数据",
+        ]
+        for sample in realSnapshotSamples {
+            let en = CarbonTelemetryTranslator.localize(sample, language: .en)
+            let hasCJK = en.unicodeScalars.contains { (0x4E00...0x9FFF).contains($0.value) }
+            #expect(!hasCJK, "Expected pure English without CJK for '\(sample)', got '\(en)'")
+        }
         for kind in HomeMetricKind.allCases {
             #expect(kind.title.count <= 16)
             #expect(TelemetryLandscapeChartModal.todayCurveTitle(for: kind).count <= 22)

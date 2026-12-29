@@ -78,6 +78,7 @@ final class CarbonTrackStore {
                     apiUpdateDate: savedSession?.levelUpdateDate
                 )
             }
+            Self.sanitizeSnapshotActivityTitles(&cached)
             self.snapshot = cached
         } else {
             self.snapshot = DemoTelemetryData.makeSnapshot()
@@ -372,6 +373,7 @@ final class CarbonTrackStore {
                 } else if let cloudGoal = freshSnapshot.bodyComposition.goalWeightKg {
                     Self.persistGoalWeightKg(cloudGoal)
                 }
+                Self.sanitizeSnapshotActivityTitles(&freshSnapshot)
                 self.session = refreshedSession
                 try? KeychainVault.saveSession(refreshedSession)
                 // Preserve immutable historical years & past-day summaries; only mark today-inclusive caches stale
@@ -535,9 +537,59 @@ final class CarbonTrackStore {
                 dailySummaryCache[dateISO] = summary.toRawDictionary()
             }
         }
-        for (ymKey, entry) in archive.calendarMonths {
+        for (ymKey, var entry) in archive.calendarMonths {
+            Self.sanitizeCalendarDataset(&entry.dataset, activities: snapshot.activities)
             calendarEntries[ymKey] = entry
             calendarCache[ymKey] = entry.dataset
+        }
+    }
+
+    private static func sanitizeSnapshotActivityTitles(_ snap: inout TelemetrySnapshot) {
+        var sportByID: [String: String] = [:]
+        for idx in snap.activities.indices {
+            let sport = snap.activities[idx].sportTypeKey
+            sportByID[snap.activities[idx].id] = sport
+            snap.activities[idx].title = GarminFormatter.normalizedActivityTitle(
+                snap.activities[idx].title,
+                sportTypeKey: sport
+            )
+            if (sport.contains("treadmill") || sport == "indoor_running" || sport == "virtual_run"),
+               snap.activities[idx].sfSymbolName == "figure.run"
+            {
+                snap.activities[idx].sfSymbolName = "figure.run.treadmill"
+            }
+        }
+        for (id, var detail) in snap.runDetailsByID {
+            let sport = detail.sportTypeKey.isEmpty ? (sportByID[id] ?? "running") : detail.sportTypeKey
+            detail.title = GarminFormatter.normalizedActivityTitle(detail.title, sportTypeKey: sport)
+            snap.runDetailsByID[id] = detail
+        }
+        for idx in snap.personalRecords.indices {
+            let note = snap.personalRecords[idx].paceOrNoteText
+            if GarminFormatter.isGarminSuggestedRunTitle(note) {
+                let sport = snap.personalRecords[idx].activityID.flatMap { sportByID[$0] }
+                    ?? (snap.personalRecords[idx].category == .running ? "running" : "")
+                if !sport.isEmpty {
+                    snap.personalRecords[idx].paceOrNoteText = GarminFormatter.normalizedActivityTitle(
+                        note,
+                        sportTypeKey: sport
+                    )
+                }
+            }
+        }
+    }
+
+    private static func sanitizeCalendarDataset(_ dataset: inout CalendarMonthDataset, activities: [ActivitySummaryItem]) {
+        let sportByID = Dictionary(uniqueKeysWithValues: activities.map { ($0.id, $0.sportTypeKey) })
+        for (dateKey, var list) in dataset.itemsByDate {
+            for idx in list.indices where list[idx].itemKind != "workout" {
+                if let actID = list[idx].activityID, let sport = sportByID[actID] {
+                    list[idx].title = GarminFormatter.normalizedActivityTitle(list[idx].title, sportTypeKey: sport)
+                } else if list[idx].itemKind == "run" {
+                    list[idx].title = GarminFormatter.normalizedActivityTitle(list[idx].title, sportTypeKey: "running")
+                }
+            }
+            dataset.itemsByDate[dateKey] = list
         }
     }
 

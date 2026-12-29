@@ -223,6 +223,13 @@ nonisolated enum CarbonTelemetryTranslator {
         ("累计距离", "Distance"),
         ("距离", "Distance"),
         ("总消耗", "Calories"),
+        ("热量", "Calories"),
+        ("详情", "Details"),
+        ("自定配速", "Custom Pace"),
+        ("未记录步频", "No cadence recorded"),
+        ("传感器未记录触地数据", "No GCT sensor data"),
+        ("最近称重记录 · 佳明中国已同步", "Latest weigh-in · Garmin synced"),
+        ("最近称重记录 · 佳明已同步", "Latest weigh-in · Garmin synced"),
         ("用时", "Time"),
         ("移动用时", "Moving Time"),
         ("训练用时", "Duration"),
@@ -261,10 +268,52 @@ nonisolated enum CarbonTelemetryTranslator {
         ("城市绿道晨间节奏跑", "Greenway Tempo Run"),
         ("Move IQ · 午间散步", "Move IQ · Midday Walk"),
         ("陈默 · 演示档案", "Alex Chen · Demo Profile"),
+        ("跑步机", "Treadmill Run"),
         ("室内跑步", "Treadmill Run"),
         ("户外跑步", "Outdoor Run"),
+        ("场地跑步", "Track Run"),
+        ("越野跑", "Trail Run"),
+        ("跑步", "Running"),
+        ("基础训练", "Base Run"),
+        ("基础跑", "Base Run"),
+        ("恢复训练", "Recovery Run"),
+        ("节奏训练", "Tempo Run"),
+        ("节奏跑", "Tempo Run"),
+        ("阈值训练", "Threshold Run"),
+        ("乳酸阈值", "Lactate Threshold"),
+        ("无氧训练", "Anaerobic Run"),
+        ("冲刺训练", "Sprint Run"),
+        ("间歇训练", "Intervals"),
+        ("最大摄氧量", "VO2 Max Run"),
+        ("长距离慢跑", "Long Run"),
         ("爬楼机", "Stair Stepper"),
         ("室外网球", "Outdoor Tennis"),
+        ("网球", "Tennis"),
+        ("羽毛球", "Badminton"),
+        ("徒步", "Hiking"),
+        ("步行", "Walking"),
+        ("骑行", "Cycling"),
+        ("自行车", "Cycling"),
+        ("泳池游泳", "Pool Swim"),
+        ("公开水域游泳", "Open Water Swim"),
+        ("椭圆机", "Elliptical"),
+        ("划船机", "Indoor Rowing"),
+        ("瑜伽", "Yoga"),
+        ("普拉提", "Pilates"),
+        ("有氧运动", "Cardio"),
+        ("自由训练", "Freestyle"),
+        ("30分钟强度：心率区间1", "30m Intensity · HR Zone 1"),
+        ("低心率主动恢复 · Z1–Z2", "Active Recovery · Z1–Z2"),
+        ("基准跑", "Benchmark Run"),
+        ("热身、高速跑和步行，然后放松。", "Warmup, fast run & walk, then cooldown."),
+        ("加快步伐配速跑，然后减速。", "Build up to tempo pace, then cooldown."),
+        ("连续跑步。", "Continuous steady run."),
+        ("轻松跑", "Easy Run"),
+        ("以从容的速度跑步。", "Run at a comfortable, easy pace."),
+        ("计时赛", "Time Trial"),
+        ("计时赛\n竭尽全力！", "All-out time trial effort!"),
+        ("重复速度", "Speed Repeats"),
+        ("热身、重复快速跑和慢跑，然后放松。", "Warmup, fast repeats & recovery jogs, cooldown."),
         ("近期负荷平衡 · HRV 稳定", "Balanced load · Stable HRV"),
         ("HRV 与急慢性负荷平衡 · 保持规律作息", "Balanced HRV & load · Keep steady sleep schedule"),
         ("VO2 Max 待户外校准", "VO2 Max Pending"),
@@ -479,11 +528,18 @@ nonisolated enum CarbonTelemetryTranslator {
         if language == .en {
             if let exact = zhToEn[raw] { return exact }
             var out = raw
-            // Translate Chinese month/day patterns like "12月29日" -> "Dec 29"
+            // Translate Chinese month/day patterns like "12月29日" -> "Dec 29" and "8时 9分" -> "8h 9m"
             out = replaceChineseMonthDay(in: out)
+            out = replaceChineseDurationAndAutoSets(in: out)
+            out = replaceCityPrefixedSport(in: out)
             let replacements: [(String, String)] = [
                 ("更新于 ", "Updated "),
                 ("基线 ", "Baseline "),
+                ("跑步机 · ", "Treadmill · "),
+                ("户外跑步 · ", "Outdoor Run · "),
+                ("场地跑步 · ", "Track Run · "),
+                ("越野跑 · ", "Trail Run · "),
+                ("累计爬升 ", "Elev Gain "),
                 ("近期训练负荷/恢复需求增加 · 建议多睡 ", "Higher load/recovery need · +"),
                 ("日间小睡/近期恢复充沛 · 今晚需求减少 ", "Well recovered / nap · -"),
                 ("抗阻消耗 ", "Burn "),
@@ -498,6 +554,8 @@ nonisolated enum CarbonTelemetryTranslator {
                 ("日间活动", "Daily Activity"),
                 ("有氧 TE", "Aerobic TE"),
                 ("无氧 TE", "Anaerobic TE"),
+                (" 圈自动计圈", " Auto-Laps"),
+                ("自动计圈", "Auto-Laps"),
                 ("动作识别 ", "Auto-Sets "),
                 ("自动识别事件", "Auto-detected"),
                 (" 采样点", " samples"),
@@ -551,6 +609,12 @@ nonisolated enum CarbonTelemetryTranslator {
             for (k, v) in replacements where out.contains(k) {
                 out = out.replacingOccurrences(of: k, with: v)
             }
+            if out.contains(" · ") {
+                out = out
+                    .components(separatedBy: " · ")
+                    .map { seg in zhToEn[seg] ?? seg }
+                    .joined(separator: " · ")
+            }
             return out
         } else {
             if let exact = enToZh[raw] { return exact }
@@ -576,5 +640,49 @@ nonisolated enum CarbonTelemetryTranslator {
             result.replaceSubrange(fullRange, with: "\(englishMonths[m - 1]) \(d)")
         }
         return result
+    }
+
+    private static func replaceChineseDurationAndAutoSets(in text: String) -> String {
+        var result = text
+        // "动作识别 37 组" -> "37 Auto-Sets"
+        if let setRegex = try? NSRegularExpression(pattern: #"动作识别\s*(\d+)\s*组"#) {
+            let range = NSRange(result.startIndex..<result.endIndex, in: result)
+            result = setRegex.stringByReplacingMatches(in: result, range: range, withTemplate: "$1 Auto-Sets")
+        }
+        // "8时 9分" -> "8h 9m"
+        if let hmRegex = try? NSRegularExpression(pattern: #"(\d+)\s*时\s*(\d+)\s*分"#) {
+            let range = NSRange(result.startIndex..<result.endIndex, in: result)
+            result = hmRegex.stringByReplacingMatches(in: result, range: range, withTemplate: "$1h $2m")
+        }
+        return result
+    }
+
+    private static let cityPrefixes: [(String, String)] = [
+        ("杭州市", "Hangzhou"), ("上海市", "Shanghai"), ("北京市", "Beijing"), ("深圳市", "Shenzhen"),
+        ("广州市", "Guangzhou"), ("成都市", "Chengdu"), ("南京市", "Nanjing"), ("苏州市", "Suzhou"),
+        ("武汉市", "Wuhan"), ("西安市", "Xi'an"), ("重庆市", "Chongqing"), ("天津市", "Tianjin"),
+        ("宁波市", "Ningbo"), ("厦门市", "Xiamen"), ("长沙市", "Changsha"), ("青岛市", "Qingdao"),
+        ("郑州市", "Zhengzhou"), ("合肥市", "Hefei"), ("福州市", "Fuzhou"), ("济南市", "Jinan"),
+        ("沈阳市", "Shenyang"), ("大连市", "Dalian"), ("昆明市", "Kunming"), ("海口市", "Haikou"),
+        ("三亚市", "Sanya"), ("珠海市", "Zhuhai"), ("东莞市", "Dongguan"), ("佛山市", "Foshan"),
+        ("无锡市", "Wuxi"), ("常州市", "Changzhou"), ("嘉兴市", "Jiaxing"), ("绍兴市", "Shaoxing"),
+        ("温州市", "Wenzhou"), ("金华市", "Jinhua"), ("台州市", "Taizhou"), ("湖州市", "Huzhou"),
+    ]
+
+    private static func replaceCityPrefixedSport(in text: String) -> String {
+        let parts = text.split(separator: " ", maxSplits: 1, omittingEmptySubsequences: true)
+        guard parts.count == 2 else { return text }
+        let rawCity = String(parts[0])
+        let rawSport = String(parts[1])
+        let translatedSport = zhToEn[rawSport] ?? rawSport
+        if let (_, cityEn) = cityPrefixes.first(where: { $0.0 == rawCity || $0.0.dropLast() == rawCity[...] }) {
+            return "\(cityEn) · \(translatedSport)"
+        }
+        if (rawCity.hasSuffix("市") || rawCity.hasSuffix("区") || rawCity.hasSuffix("县")),
+           translatedSport != rawSport
+        {
+            return translatedSport
+        }
+        return text
     }
 }

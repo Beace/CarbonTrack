@@ -187,6 +187,11 @@ struct RootShellView: View {
         #if DEBUG
         .onAppear {
             let args = ProcessInfo.processInfo.arguments
+            if let tabArg = args.first(where: { $0.hasPrefix("--initial-tab=") }),
+               let tab = CarbonTab(rawValue: String(tabArg.dropFirst("--initial-tab=".count)))
+            {
+                selectedTab = tab
+            }
             if args.contains("--preview-auth-authorizing")
                 || args.contains("--preview-auth-succeeded")
                 || args.contains("--preview-sso-web")

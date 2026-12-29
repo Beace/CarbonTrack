@@ -532,7 +532,7 @@ extension GarminCNAPIClient {
             let entry = CalendarDayItem(
                 id: "act-\(act.id)",
                 dateISO: act.startDateISO,
-                title: act.title,
+                title: GarminFormatter.normalizedActivityTitle(act.title, sportTypeKey: act.sportTypeKey),
                 subtitle: act.subtitle,
                 itemKind: kind,
                 activityID: cleanID.isEmpty ? nil : cleanID,
@@ -626,6 +626,12 @@ extension GarminCNAPIClient {
             let kind: String = itemType == "workout"
                 ? "workout"
                 : classifyCalendarSportKind(typeKeys: typeKeys, title: title)
+            let resolvedCalendarTitle: String = itemType == "workout"
+                ? title
+                : GarminFormatter.normalizedActivityTitle(
+                    title,
+                    sportTypeKey: typeKeys.joined(separator: " ")
+                )
 
             let clockPrefix: String? = {
                 for tsKey in ["startTimestampLocal", "startTimeLocal"] {
@@ -663,7 +669,7 @@ extension GarminCNAPIClient {
                 CalendarDayItem(
                     id: "cal-\(stableID)",
                     dateISO: dateStr,
-                    title: title,
+                    title: resolvedCalendarTitle,
                     subtitle: sub,
                     itemKind: kind,
                     activityID: actID,
@@ -716,6 +722,7 @@ extension GarminCNAPIClient {
         if joinedKeys.contains("run") || joinedKeys.contains("treadmill") || joinedKeys.contains("track")
             || lowTitle.contains("跑步") || lowTitle.contains("跑") || lowTitle.contains("马拉松")
             || lowTitle.contains("running") || lowTitle.contains("treadmill")
+            || GarminFormatter.isGarminSuggestedRunTitle(title)
         {
             return "run"
         }
@@ -1176,7 +1183,13 @@ extension GarminCNAPIClient {
                     : GarminFormatter.pacePerKm(metersPerSecond: mps)
             case .distanceMeters:
                 formatted = String(format: "%.2f km", val / 1000.0)
-                note = GarminJSON.string(row["activityName"]) ?? meta.defaultNote
+                if let rawActName = GarminJSON.string(row["activityName"]) {
+                    let matchedSport = actID.flatMap { id in activities.first(where: { $0.id == id })?.sportTypeKey }
+                        ?? (meta.category == .running ? "running" : "cycling")
+                    note = GarminFormatter.normalizedActivityTitle(rawActName, sportTypeKey: matchedSport)
+                } else {
+                    note = meta.defaultNote
+                }
             case .swimMeters:
                 formatted = "\(GarminFormatter.groupedInteger(Int(val.rounded()))) m"
                 note = GarminJSON.string(row["activityName"]) ?? meta.defaultNote

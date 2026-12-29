@@ -941,6 +941,95 @@ nonisolated enum GarminFormatter {
         return "维持 · 最佳通道"
     }
 
+    private static let dswBaseRunTitles: Set<String> = [
+        "基础训练", "基础", "基础跑", "base", "base run",
+    ]
+
+    private static let dswSpecificRunTitles: Set<String> = [
+        "恢复训练", "恢复", "恢复跑", "节奏训练", "节奏", "节奏跑",
+        "乳酸阈值", "阈值训练", "阈值", "最大摄氧量", "无氧训练", "无氧",
+        "冲刺训练", "冲刺", "间歇训练", "间歇", "重复速度", "基准跑", "计时赛", "长距离慢跑",
+        "recovery", "recovery run", "tempo", "tempo run", "threshold", "lactate threshold",
+        "vo2 max", "anaerobic", "sprint", "intervals", "speed repeats", "benchmark run", "time trial", "long run",
+    ]
+
+    static func isGarminSuggestedRunTitle(_ title: String) -> Bool {
+        let lower = title.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        return dswBaseRunTitles.contains(lower) || dswSpecificRunTitles.contains(lower)
+    }
+
+    /// Resolves ambiguous Garmin Daily Suggested Workout titles (such as `"基础训练"` / `"Base"` when running on a
+    /// treadmill) back into an explicit sport-aware title (`"跑步机"`, `"跑步机 · 节奏训练"`, `"户外跑步"`, etc.).
+    static func normalizedActivityTitle(_ rawTitle: String, sportTypeKey: String) -> String {
+        let trimmed = rawTitle.trimmingCharacters(in: .whitespacesAndNewlines)
+        let lowerTitle = trimmed.lowercased()
+        let sport = sportTypeKey.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        let isGenericPlaceholder = trimmed.isEmpty || trimmed == "佳明运动" || trimmed == "运动详情"
+
+        // 1. Treadmill / Indoor Running (`treadmill_running`, `indoor_running`, `virtual_run`)
+        if sport.contains("treadmill") || sport == "indoor_running" || sport == "virtual_run" {
+            if isGenericPlaceholder
+                || trimmed == "跑步"
+                || lowerTitle == "running"
+                || trimmed == "跑步机"
+                || lowerTitle == "treadmill"
+                || lowerTitle == "treadmill run"
+                || lowerTitle == "treadmill running"
+                || dswBaseRunTitles.contains(lowerTitle)
+            {
+                return "跑步机"
+            }
+            let alreadyMentionsIndoor = trimmed.contains("跑步机")
+                || trimmed.contains("室内")
+                || lowerTitle.contains("treadmill")
+                || lowerTitle.contains("indoor")
+            if !alreadyMentionsIndoor && dswSpecificRunTitles.contains(lowerTitle) {
+                return "跑步机 · \(trimmed)"
+            }
+            return trimmed
+        }
+
+        // 2. Track / Trail / Outdoor Running
+        if sport.contains("track") {
+            if isGenericPlaceholder || dswBaseRunTitles.contains(lowerTitle) {
+                return "场地跑步"
+            }
+            if !trimmed.contains("场地") && !lowerTitle.contains("track") && dswSpecificRunTitles.contains(lowerTitle) {
+                return "场地跑步 · \(trimmed)"
+            }
+            return trimmed
+        }
+        if sport.contains("trail") {
+            if isGenericPlaceholder || dswBaseRunTitles.contains(lowerTitle) {
+                return "越野跑"
+            }
+            if !trimmed.contains("越野") && !lowerTitle.contains("trail") && dswSpecificRunTitles.contains(lowerTitle) {
+                return "越野跑 · \(trimmed)"
+            }
+            return trimmed
+        }
+        if sport.contains("run") {
+            if isGenericPlaceholder || dswBaseRunTitles.contains(lowerTitle) {
+                return "户外跑步"
+            }
+            if !trimmed.contains("跑") && !lowerTitle.contains("run") && dswSpecificRunTitles.contains(lowerTitle) {
+                return "户外跑步 · \(trimmed)"
+            }
+            return trimmed
+        }
+
+        // 3. Fallbacks for empty / generic titles on other sports
+        if isGenericPlaceholder {
+            if sport.contains("strength") { return "力量训练" }
+            if sport.contains("stair") || sport.contains("floor") { return "爬楼机" }
+            if sport.contains("tennis") { return "网球" }
+            if sport.contains("hik") { return "徒步" }
+            if sport.contains("cycl") || sport.contains("bik") { return "骑行" }
+            if sport.contains("swim") { return "泳池游泳" }
+        }
+        return trimmed.isEmpty ? "佳明运动" : trimmed
+    }
+
     static func chineseExerciseName(category: String?, exerciseName: String?) -> String {
         let token = ((exerciseName ?? category) ?? "").uppercased()
         let dictionary: [(String, String)] = [
