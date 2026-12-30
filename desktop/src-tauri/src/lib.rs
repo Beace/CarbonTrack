@@ -72,9 +72,9 @@ impl AppState {
 async fn get_initial_snapshot(state: State<'_, Arc<AppState>>) -> Result<TelemetrySnapshot, String> {
     let mut snap = state.snapshot.lock().await.clone();
 
-    // Auto-upgrade connected snapshots from pre-v3 schema so Personal Records,
-    // Earned Badges, Gear, Workouts, and Weekly Volumes match Garmin Connect 1:1 on launch.
-    if snap.is_connected && snap.schema_version < 5 {
+    // Auto-upgrade connected snapshots from pre-v6 schema so live data is 100% isolated from demo seeds,
+    // with authentic training load, sleep history, honest workout steps, and real HR zones.
+    if snap.is_connected && snap.schema_version < 7 {
         let maybe_sess = state.session.lock().await.clone();
         if let Some(sess) = maybe_sess {
             if let Ok((fresh_snap, updated_sess)) =

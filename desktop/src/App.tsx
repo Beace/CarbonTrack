@@ -5,27 +5,15 @@ import {
   Award,
   Bike,
   Calendar,
-  Check,
   Download,
   Dumbbell,
   Edit3,
-  Flame,
   Footprints,
-  Gauge,
-  Heart,
   Image as ImageIcon,
-  Layers,
-  Moon,
   RefreshCw,
-  Scale,
   Search,
-  Settings,
-  Sparkles,
-  TrendingUp,
   Trophy,
-  Watch,
   Waves,
-  Zap,
 } from "lucide-react";
 import { AnimatePresence, LayoutGroup, motion, useReducedMotion } from "motion/react";
 import {
@@ -38,7 +26,6 @@ import {
   LanguageMode,
   MetricTimeRange,
   MetricTrendDataset,
-  StrengthSetItem,
   TelemetrySnapshot,
   WorkspaceTab,
 } from "./types";
@@ -61,22 +48,19 @@ import {
   updateStrengthSet,
 } from "./api";
 import {
-  BodyBatteryArcGauge,
-  CenteredStepsRing,
-  CenteredStressRing,
   ExpandChartButton,
   GpsRouteCanvas,
   HrvCorridorChart,
   InteractiveTelemetryChart,
-  MiniSplineSparkline,
-  ReadinessRadialGauge,
-  SleepHypnogramChart,
 } from "./components/TelemetryCharts";
 import { AnatomicalMuscleHeatmapCard } from "./components/AnatomicalMuscleMap";
 import { PosterStudioModal } from "./components/PosterStudioModal";
 import { GarminAccountModal, LandscapeChartCockpitModal, ManagedAuthFlowRequest } from "./components/Modals";
 import { GarminAuthOverlayPhase, GarminAuthTransitionOverlay } from "./components/GarminAuthTransitionOverlay";
 import { CarbonSidebar } from "./components/CarbonSidebar";
+import { MyDayV2 } from "./components/MyDayV2";
+import { StrengthSetsPanel } from "./components/StrengthSetsPanel";
+import { TrainingCalendarV2 } from "./components/TrainingCalendarV2";
 
 const NAV_SPRING = {
   type: "spring" as const,
@@ -158,6 +142,7 @@ export default function App() {
     typeof window !== "undefined" ? window.matchMedia("(prefers-color-scheme: dark)").matches : true
   );
   const [isCaptureMode, setIsCaptureMode] = useState(false);
+  const captureStartedRef = useRef(false);
 
   const osReducedMotion = useReducedMotion();
   const reducedMotion = Boolean(osReducedMotion) || designPrefs.motionPref === "reduced" || isCaptureMode;
@@ -179,7 +164,7 @@ export default function App() {
     "none" | "power" | "pace" | "elevation" | "cadence" | "gct"
   >("power");
   const [routeColorMode, setRouteColorMode] = useState<"pace" | "hr">("pace");
-  const [editingSet, setEditingSet] = useState<{ activityId: string; set: StrengthSetItem } | null>(null);
+  const [focusedMuscleGroup, setFocusedMuscleGroup] = useState<string | null>(null);
   const [editingTitleId, setEditingTitleId] = useState<string | null>(null);
   const [titleDraft, setTitleDraft] = useState("");
 
@@ -195,9 +180,12 @@ export default function App() {
   const [trendRange, setTrendRange] = useState<MetricTimeRange>("1M");
   const [trendYear, setTrendYear] = useState<number | null>(null);
   const [trendDataset, setTrendDataset] = useState<MetricTrendDataset | null>(null);
+  const [trendLockedIndex, setTrendLockedIndex] = useState<number | null>(null);
+  const [trendShowSecondaryHr, setTrendShowSecondaryHr] = useState<boolean>(false);
+  const trendReqIdRef = useRef(0);
 
-  // Training Hub Sub-tab & PR Category Filter (1:1 Parity with Garmin Connect & Mobile)
-  const [hubSubTab, setHubSubTab] = useState<"prs" | "workouts" | "calendar">("prs");
+  // Training Hub Sub-tab (V2 defaults to Monthly Calendar!) & PR Category Filter
+  const [hubSubTab, setHubSubTab] = useState<"calendar" | "workouts" | "prs">("calendar");
   const [prFilter, setPrFilter] = useState<"all" | "步数" | "跑步" | "骑行" | "泳池游泳" | "力量训练">("all");
 
   const showToast = useCallback((msg: string) => {
@@ -241,64 +229,89 @@ export default function App() {
   }, [showToast]);
 
   useEffect(() => {
-    if (!snapshot) return;
-    let ran = false;
+    if (!snapshot || captureStartedRef.current) return;
     getCaptureConfig().then(async (dir) => {
-      if (!dir || ran) return;
-      ran = true;
+      if (!dir || captureStartedRef.current) return;
+      captureStartedRef.current = true;
       const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
-      // Force dark mode first to verify the exact dark-mode Stairclimber Fullscreen Cockpit modal from user screenshot,
-      // plus Preferences modal & Poster Studio modal over vibrant Apple frosted glass!
-      document.documentElement.setAttribute("data-theme", "dark");
-      const stairAct =
-        snapshot.activities.find((a) => localizeText(a.title, "zh").includes("爬楼")) ||
-        snapshot.activities.find((a) => a.category === "other") ||
-        snapshot.activities[0];
-      setActiveTab("activities");
-      if (stairAct) {
-        setSelectedActivityId(stairAct.id);
-        await wait(450);
-        setLandscapeSpec({
-          title: localizeText(stairAct.title, lang),
-          subtitle: `${stairAct.isoDate} · ${stairAct.durationText} · ${stairAct.hrSeries.length} 采样点`,
-          accentColor: "#FF8A78",
-          unit: "bpm",
-          customSeries: {
-            labels: buildActivityElapsedLabels(stairAct.hrSeries.length, stairAct.durationSeconds),
-            primary: stairAct.hrSeries,
-            primaryLegend: "心率 (bpm)",
-            averageValue: stairAct.avgHr > 0 ? stairAct.avgHr : undefined,
-          },
-        });
-        await wait(480);
-        await captureNativeWebviewPng(`${dir}/desktop_v12_01_cockpit_frosted_dark.png`);
-        setLandscapeSpec(null);
-      }
+      try {
+        document.documentElement.setAttribute("data-theme", "dark");
+        setShowAccountModal(false);
 
-      setActiveTab("today");
-      setSettingsInitialSection("design");
-      setShowAccountModal(true);
-      await wait(450);
-      await captureNativeWebviewPng(`${dir}/desktop_v12_02_settings_frosted_dark.png`);
-      setShowAccountModal(false);
+        // 1. My Day V2 (Dark)
+        setActiveTab("today");
+        await wait(520);
+        await captureNativeWebviewPng(`${dir}/v2_live_01_myday_dark.png`);
 
-      if (stairAct) {
+        // 2A. Activities -> Strength
+        const strengthAct =
+          snapshot.activities.find((a) => a.category === "strength") || snapshot.activities[0];
         setActiveTab("activities");
-        setPosterActivity(stairAct);
-        await wait(480);
-        await captureNativeWebviewPng(`${dir}/desktop_v12_03_poster_frosted_dark.png`);
-        setPosterActivity(null);
+        if (strengthAct) {
+          setSelectedActivityId(strengthAct.id);
+          await wait(520);
+          await captureNativeWebviewPng(`${dir}/v2_live_02a_strength_dark.png`);
+        }
+
+        // 2B. Activities -> Non-run / Ball / Stairclimber
+        const otherAct =
+          snapshot.activities.find((a) => a.category !== "strength" && a.category !== "run") ||
+          snapshot.activities.find((a) => a.category !== "strength") ||
+          snapshot.activities[0];
+        if (otherAct) {
+          setSelectedActivityId(otherAct.id);
+          await wait(520);
+          await captureNativeWebviewPng(`${dir}/v2_live_02b_other_dark.png`);
+        }
+
+        // 3. Trends -> 3M + Frosted-Glass Cockpit inheriting 3M + locked date
+        setActiveTab("trends");
+        setTrendMetric("heartRate");
+        setTrendRange("3M");
+        const ds3m = await getMetricTrend("heartRate", "3M", null);
+        setTrendDataset(ds3m);
+        const validLockIdx = ds3m.points.findIndex(
+          (p, idx) => !p.isMissing && idx >= Math.floor(ds3m.points.length * 0.45)
+        );
+        const lockIdx = validLockIdx >= 0 ? validLockIdx : null;
+        setTrendLockedIndex(lockIdx);
+        await wait(520);
+        await captureNativeWebviewPng(`${dir}/v2_live_03a_trends_dark.png`);
+
+        setLandscapeSpec({
+          title: metricTitle("heartRate", lang),
+          subtitle: tr(
+            lang,
+            "支持今日至 1 年多尺度曲线及自然年归档切换",
+            "Multi-range 1D to 1Y curve with calendar-year archives"
+          ),
+          accentColor: "#FF6E5A",
+          unit: ds3m.unit || "bpm",
+          metricKind: "heartRate",
+          initialRange: "3M",
+          initialYear: null,
+          initialLockedIndex: lockIdx,
+          initialDataset: ds3m,
+        });
+        await wait(550);
+        await captureNativeWebviewPng(`${dir}/v2_live_03b_cockpit_3m_frosted.png`);
+        setLandscapeSpec(null);
+        await wait(450);
+
+        // 4. Training Hub -> Default Monthly Calendar + Right Inspector
+        setActiveTab("hub");
+        setHubSubTab("calendar");
+        await wait(520);
+        await captureNativeWebviewPng(`${dir}/v2_live_04_calendar_dark.png`);
+
+        // 5. My Day V2 (Light Mode)
+        document.documentElement.setAttribute("data-theme", "light");
+        setActiveTab("today");
+        await wait(520);
+        await captureNativeWebviewPng(`${dir}/v2_live_05_myday_light.png`);
+      } finally {
+        await exitAfterCapture();
       }
-
-      document.documentElement.setAttribute("data-theme", "light");
-      setActiveTab("today");
-      setSettingsInitialSection("design");
-      setShowAccountModal(true);
-      await wait(450);
-      await captureNativeWebviewPng(`${dir}/desktop_v12_04_settings_frosted_light.png`);
-      setShowAccountModal(false);
-
-      await exitAfterCapture();
     });
   }, [snapshot]);
 
@@ -575,29 +588,45 @@ export default function App() {
     return () => window.removeEventListener("keydown", onKeyDown, { capture: true });
   }, [handleSync, togglePreferencesModal]);
 
-  // Load Trends Explorer Dataset
+  // Load Trends Explorer Dataset with request-sequence guard (eliminates race / unit bleed-through!)
   useEffect(() => {
     if (activeTab !== "trends") return;
-    let cancelled = false;
+    const reqId = ++trendReqIdRef.current;
+    setTrendLockedIndex(null);
     getMetricTrend(trendMetric, trendRange, trendRange === "1Y" ? trendYear : null).then((ds) => {
-      if (!cancelled) setTrendDataset(ds);
+      if (reqId === trendReqIdRef.current) {
+        setTrendDataset(ds);
+      }
     });
-    return () => {
-      cancelled = true;
-    };
   }, [activeTab, trendMetric, trendRange, trendYear, snapshot]);
 
-  const openMetricCockpit = (kind: HomeMetricKind, accentColor: string, unit: string) => {
+  const openMetricCockpit = (
+    kind: HomeMetricKind,
+    accentColor: string,
+    unit: string,
+    opts?: {
+      initialRange?: MetricTimeRange;
+      initialYear?: number | null;
+      initialLockedIndex?: number | null;
+      initialDataset?: MetricTrendDataset | null;
+      onSyncLockedIndex?: (idx: number | null) => void;
+    }
+  ) => {
     setLandscapeSpec({
       title: metricTitle(kind, lang),
       subtitle: tr(
         lang,
-        "支持今日至 1 年多尺度曲线及自然年归档切换 · 鼠标悬停可精确读数",
-        "Multi-range 1D to 1Y curve with calendar-year archives · Hover to scrub exact values"
+        "支持今日至 1 年多尺度曲线及自然年归档切换 · 点击打点可锁定日期",
+        "Multi-range 1D to 1Y curve with calendar-year archives · Click point to lock"
       ),
       accentColor,
       unit,
       metricKind: kind,
+      initialRange: opts?.initialRange,
+      initialYear: opts?.initialYear,
+      initialLockedIndex: opts?.initialLockedIndex,
+      initialDataset: opts?.initialDataset,
+      onSyncLockedIndex: opts?.onSyncLockedIndex,
     });
   };
 
@@ -669,44 +698,35 @@ export default function App() {
     }
   }, [selectedActivity, overlayChannel]);
 
+  // Reset muscle filter when switching selected activity
+  useEffect(() => {
+    setFocusedMuscleGroup(null);
+  }, [selectedActivity?.id]);
+
+  // ArrowUp / ArrowDown keyboard navigation across the activity master list
+  useEffect(() => {
+    if (activeTab !== "activities" || landscapeSpec || posterActivity || showAccountModal) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return;
+      if (e.key !== "ArrowDown" && e.key !== "ArrowUp") return;
+      if (filteredActivities.length === 0) return;
+      e.preventDefault();
+      const curIdx = filteredActivities.findIndex((a) => a.id === selectedActivity?.id);
+      const nextIdx =
+        e.key === "ArrowDown"
+          ? Math.min(filteredActivities.length - 1, Math.max(0, curIdx) + 1)
+          : Math.max(0, (curIdx < 0 ? 0 : curIdx) - 1);
+      setSelectedActivityId(filteredActivities[nextIdx].id);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [activeTab, filteredActivities, selectedActivity?.id, landscapeSpec, posterActivity, showAccountModal]);
+
   const filteredPrs = useMemo(() => {
     if (!snapshot) return [];
     if (prFilter === "all") return snapshot.personalRecords;
     return snapshot.personalRecords.filter((p) => p.category === prFilter);
   }, [snapshot, prFilter]);
-
-  // Build 35-day Full-Month Desktop Calendar Matrix anchored to current month
-  const calendarGridDays = useMemo(() => {
-    const now = new Date();
-    const year = now.getFullYear();
-    const month = now.getMonth();
-    const firstOfMonth = new Date(year, month, 1);
-    // Monday-based index (0 = Mon ... 6 = Sun)
-    const startOffset = (firstOfMonth.getDay() + 6) % 7;
-    const gridStart = new Date(year, month, 1 - startOffset);
-    const todayIso = `${year}-${String(month + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
-
-    const byDate = new Map<string, typeof snapshot extends null ? never : TelemetrySnapshot["calendarEntries"]>();
-    if (snapshot) {
-      for (const entry of snapshot.calendarEntries) {
-        const list = byDate.get(entry.isoDate) || [];
-        list.push(entry);
-        byDate.set(entry.isoDate, list);
-      }
-    }
-
-    return Array.from({ length: 35 }, (_, i) => {
-      const d = new Date(gridStart.getFullYear(), gridStart.getMonth(), gridStart.getDate() + i);
-      const iso = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
-      return {
-        iso,
-        dayNumber: d.getDate(),
-        inCurrentMonth: d.getMonth() === month,
-        isToday: iso === todayIso,
-        entries: byDate.get(iso) || [],
-      };
-    });
-  }, [snapshot]);
 
   const exportActivityGpx = async (act: ActivityItem) => {
     if (act.routePoints.length < 2) return;
@@ -863,7 +883,7 @@ export default function App() {
               </div>
 
               <div
-                className="flex items-center gap-2.5 pl-3 pr-1 py-0.5 rounded-full border"
+                className="flex items-center gap-2 pl-3 pr-1 py-1 rounded-full border"
                 style={{ background: "var(--surface)", borderColor: "var(--outline)" }}
               >
                 <span
@@ -877,17 +897,25 @@ export default function App() {
                     }}
                   />
                   <span>{latestSyncLabel}</span>
+                  {snapshot.isConnected && (
+                    <span className="opacity-60">· {regionDomain}</span>
+                  )}
                 </span>
+                <span className="w-[1px] h-3.5" style={{ background: "var(--outline)" }} />
                 <button
                   type="button"
                   onClick={handleSync}
                   disabled={isSyncing}
-                  className="px-3 py-1 rounded-full font-semibold text-[11.5px] flex items-center gap-1.5 cursor-pointer carbon-press disabled:opacity-60"
-                  style={{ background: "var(--primary)", color: "var(--on-primary)" }}
+                  title={tr(lang, "立即同步佳明数据 (⌘R)", "Sync Garmin Data (⌘R)")}
+                  className="px-2.5 py-0.5 rounded-full font-medium text-[11.5px] flex items-center gap-1.5 cursor-pointer carbon-press disabled:opacity-60"
+                  style={{
+                    background: "var(--surface-hi)",
+                    color: "var(--text-main)",
+                  }}
                 >
-                  <RefreshCw className={`w-3 h-3 ${isSyncing ? "animate-spin" : ""}`} />
+                  <RefreshCw className={`w-3 h-3 ${isSyncing ? "animate-spin" : ""}`} style={{ color: "var(--secondary)" }} />
                   <span>{tr(lang, "同步", "Sync")}</span>
-                  <span className="mono opacity-75">⌘R</span>
+                  <span className="mono text-[10px]" style={{ color: "var(--text-muted)" }}>⌘R</span>
                 </button>
               </div>
             </header>
@@ -911,771 +939,60 @@ export default function App() {
               )}
             </AnimatePresence>
 
-            {/* ==================== WORKSPACE 1: MY DAY (ZERO-VOID FULL-SCALE PRECISION COCKPIT) ==================== */}
+            {/* ==================== WORKSPACE 1: MY DAY V2 (3-COL MONOCHROME EDITORIAL COCKPIT) ==================== */}
             {activeTab === "today" && (
-              <main key="ws-today" className="flex-1 h-full min-h-0 overflow-y-auto">
-                <div
-                  className={`h-full min-h-[630px] grid grid-rows-[auto_1.06fr_0.96fr] ${padClass}`}
-                >
-                  {/* Row 1: Readiness (7 cols) + Body Battery & ACWR Load (5 cols) */}
-                  <section className="grid grid-cols-12 gap-3.5">
-                    <div
-                      style={staggerStyle(0)}
-                      className={`col-span-7 carbon-card top-accent-green carbon-weave ${cardPad} flex flex-col justify-between gap-3 ${enterCls}`}
-                    >
-                      <div className="flex items-center justify-between gap-2">
-                        <div className="flex items-center gap-2 min-w-0">
-                          <Sparkles className="w-4 h-4 shrink-0" style={{ color: "var(--primary)" }} />
-                          <span className="font-semibold text-[14px] truncate">
-                            {tr(lang, "训练准备度", "Training Readiness")}
-                          </span>
-                        </div>
-                        <span
-                          className="px-2.5 py-0.5 rounded-full text-[11.5px] font-semibold shrink-0"
-                          style={{
-                            background: "rgba(78,222,163,0.16)",
-                            color: "var(--secondary)",
-                          }}
-                        >
-                          {localizeText(snapshot.readiness.tierLabel, lang)}
-                        </span>
-                      </div>
-
-                      <div className="flex items-center gap-4">
-                        <ReadinessRadialGauge score={snapshot.readiness.score} />
-                        <p className="text-[13px] leading-relaxed" style={{ color: "var(--text-main)", opacity: 0.88 }}>
-                          {localizeText(snapshot.readiness.headlineAdvice, lang)}
-                        </p>
-                      </div>
-
-                      <div className="grid grid-cols-6 gap-2">
-                        {snapshot.readiness.factors.map((f) => {
-                          const barCol = f.score >= 75 ? "var(--secondary)" : "var(--tertiary)";
-                          return (
-                            <div
-                              key={f.id}
-                              className="p-2.5 rounded-xl border flex flex-col justify-between gap-1.5"
-                              style={{ background: "var(--surface-hi)", borderColor: "var(--outline-soft)" }}
-                            >
-                              <div className="text-[11px] truncate" style={{ color: "var(--text-sub)" }}>
-                                {localizeText(f.label, lang)}
-                              </div>
-                              <div className="mono text-[12.5px] font-bold truncate" style={{ color: barCol }}>
-                                {localizeText(f.valueText, lang)}
-                              </div>
-                              <div className="h-1.5 rounded-full overflow-hidden" style={{ background: "var(--surface-highest)" }}>
-                                <div
-                                  className="h-full bar-grow-x"
-                                  style={{ width: `${Math.max(18, f.score)}%`, background: barCol }}
-                                />
-                              </div>
-                            </div>
-                          );
-                        })}
-                      </div>
-                    </div>
-
-                    {/* Body Battery + ACWR Training Load */}
-                    <div className="col-span-5 grid grid-rows-2 gap-3.5">
-                      <div
-                        style={staggerStyle(1)}
-                        onClick={() => openMetricCockpit("bodyBattery", "#4EDEA3", "/100")}
-                        className={`carbon-card carbon-card-interactive top-accent-red px-4 py-3 flex flex-col justify-between ${enterCls}`}
-                      >
-                        <div className="flex items-center justify-between gap-3">
-                          <div>
-                            <div className="flex items-center gap-2">
-                              <Zap className="w-4 h-4" style={{ color: "var(--secondary)" }} />
-                              <span className="font-semibold text-[13.5px]">{metricTitle("bodyBattery", lang)}</span>
-                              <span
-                                className="px-2 py-0.5 rounded-full text-[10.5px] font-semibold"
-                                style={{ background: "rgba(78,222,163,0.16)", color: "var(--secondary)" }}
-                              >
-                                {localizeText(snapshot.bodyBattery.statusLabel, lang)}
-                              </span>
-                            </div>
-                            <div className="flex items-baseline gap-1.5 mt-1.5">
-                              <span className="mono text-[30px] font-bold leading-none" style={{ color: "var(--secondary)" }}>
-                                {snapshot.bodyBattery.currentScore}
-                              </span>
-                              <span className="mono text-[12px]" style={{ color: "var(--text-sub)" }}>
-                                / 100
-                              </span>
-                              <span className="mono text-[11.5px] ml-2" style={{ color: "var(--secondary)" }}>
-                                +{snapshot.bodyBattery.sleepCharge}
-                              </span>
-                              <span className="mono text-[11.5px]" style={{ color: "var(--text-sub)" }}>
-                                / -{snapshot.bodyBattery.activityDrain}
-                              </span>
-                            </div>
-                          </div>
-                          <div className="flex items-center gap-2">
-                            <BodyBatteryArcGauge score={snapshot.bodyBattery.currentScore} />
-                            <ExpandChartButton onClick={() => openMetricCockpit("bodyBattery", "#4EDEA3", "/100")} />
-                          </div>
-                        </div>
-
-                        {snapshot.bodyBattery.events.length > 0 && (
-                          <div className="flex gap-1.5 overflow-x-auto pt-0.5">
-                            {snapshot.bodyBattery.events.map((ev) => (
-                              <span
-                                key={ev.id}
-                                className="px-2.5 py-0.5 rounded-md text-[10.5px] mono shrink-0 border"
-                                style={{
-                                  background: "var(--surface-hi)",
-                                  borderColor: "var(--outline-soft)",
-                                  color: ev.deltaScore >= 0 ? "var(--secondary)" : "var(--tertiary)",
-                                }}
-                              >
-                                {localizeText(ev.title, lang)} {ev.deltaScore >= 0 ? `+${ev.deltaScore}` : ev.deltaScore}
-                              </span>
-                            ))}
-                          </div>
-                        )}
-                      </div>
-
-                      <div
-                        style={staggerStyle(2)}
-                        onClick={() => openMetricCockpit("trainingLoad", "#FF5541", "load")}
-                        className={`carbon-card carbon-card-interactive px-4 py-3 flex flex-col justify-between ${enterCls}`}
-                      >
-                        <div className="flex items-center justify-between">
-                          <div className="flex items-center gap-2">
-                            <Gauge className="w-4 h-4" style={{ color: "var(--primary)" }} />
-                            <span className="font-semibold text-[13.5px]">{metricTitle("trainingLoad", lang)}</span>
-                            <span className="text-[12px] font-semibold" style={{ color: "var(--secondary)" }}>
-                              {localizeText(snapshot.trainingStatus.shortStatusWord, lang)}
-                            </span>
-                          </div>
-                          <div className="flex items-center gap-2">
-                            <span className="mono text-[17px] font-bold">
-                              {snapshot.trainingStatus.sevenDayLoad}/{snapshot.trainingStatus.chronicLoad}
-                            </span>
-                            <span className="mono text-[17px] font-bold" style={{ color: "var(--primary)" }}>
-                              {snapshot.trainingStatus.acwr.toFixed(2)}
-                            </span>
-                            <ExpandChartButton onClick={() => openMetricCockpit("trainingLoad", "#FF5541", "load")} />
-                          </div>
-                        </div>
-                        <div>
-                          <div className="h-2.5 rounded-full overflow-hidden flex bar-grow-x" style={{ background: "var(--surface-highest)" }}>
-                            <div style={{ width: `${snapshot.trainingStatus.lowAerobicPct}%`, background: "var(--primary)" }} />
-                            <div style={{ width: `${snapshot.trainingStatus.highAerobicPct}%`, background: "var(--secondary)" }} />
-                            <div style={{ width: `${snapshot.trainingStatus.anaerobicPct}%`, background: "var(--tertiary)" }} />
-                          </div>
-                          <div className="flex justify-between text-[11px] mt-1.5" style={{ color: "var(--text-sub)" }}>
-                            <span>
-                              {tr(
-                                lang,
-                                `低有氧 ${snapshot.trainingStatus.lowAerobicPct}% · 高有氧 ${snapshot.trainingStatus.highAerobicPct}% · 无氧 ${snapshot.trainingStatus.anaerobicPct}%`,
-                                `Low ${snapshot.trainingStatus.lowAerobicPct}% · High ${snapshot.trainingStatus.highAerobicPct}% · Anaer ${snapshot.trainingStatus.anaerobicPct}%`
-                              )}
-                            </span>
-                            <span className="mono" style={{ color: "var(--secondary)" }}>
-                              0.8–1.3
-                            </span>
-                          </div>
-                        </div>
-                      </div>
-                    </div>
-                  </section>
-
-                  {/* Row 2: 4 Equal Biometric Cards — Full-Height Curve, Rich Pods & 148px Precision Rings (Zero Black Holes) */}
-                  <section className="grid grid-cols-4 gap-3.5 min-h-0">
-                    {/* Heart Rate — Full-Container Animated Spline Filling Middle Space */}
-                    <div
-                      style={staggerStyle(3)}
-                      onClick={() => openMetricCockpit("heartRate", "#FF8A78", "bpm")}
-                      className={`carbon-card carbon-card-interactive ${cardPad} flex flex-col justify-between gap-2.5 min-h-0 ${enterCls}`}
-                    >
-                      <div className="flex items-center justify-between shrink-0">
-                        <span className="font-semibold text-[13.5px] flex items-center gap-1.5">
-                          <Heart className="w-4 h-4" style={{ color: "var(--hr)" }} />
-                          {metricTitle("heartRate", lang)}
-                        </span>
-                        <ExpandChartButton onClick={() => openMetricCockpit("heartRate", "#FF8A78", "bpm")} />
-                      </div>
-
-                      <div className="flex items-end justify-between gap-2 shrink-0">
-                        <div>
-                          <div className="flex items-baseline gap-1.5">
-                            <span className="mono text-[34px] font-bold leading-none" style={{ color: "var(--hr)" }}>
-                              {snapshot.heartRate.restingBpm}
-                            </span>
-                            <span className="mono text-[12px]" style={{ color: "var(--text-sub)" }}>
-                              bpm
-                            </span>
-                          </div>
-                          <div className="text-[11.5px] mt-1" style={{ color: "var(--text-sub)" }}>
-                            {tr(
-                              lang,
-                              `静息 · 7日均 ${snapshot.heartRate.sevenDayRestingAvgBpm}`,
-                              `Resting · 7D ${snapshot.heartRate.sevenDayRestingAvgBpm}`
-                            )}
-                          </div>
-                        </div>
-
-                        <div className="flex flex-col items-end gap-1 mono text-[11px]">
-                          <span
-                            className="px-2 py-0.5 rounded-md border"
-                            style={{ background: "var(--surface-hi)", borderColor: "var(--outline-soft)", color: "var(--tertiary)" }}
-                          >
-                            {tr(lang, `最新 ${snapshot.heartRate.currentBpm}`, `Now ${snapshot.heartRate.currentBpm}`)}
-                          </span>
-                          <span style={{ color: "var(--text-sub)" }}>
-                            {tr(lang, `峰值 ${snapshot.heartRate.peakBpm}`, `Peak ${snapshot.heartRate.peakBpm}`)}
-                          </span>
-                        </div>
-                      </div>
-
-                      <div className="flex-1 min-h-[88px]">
-                        <MiniSplineSparkline
-                          series={snapshot.heartRate.lastFourHoursSeries}
-                          color="var(--hr)"
-                          fillContainer={true}
-                          restingBpm={snapshot.heartRate.restingBpm}
-                          showExtrema={true}
-                        />
-                      </div>
-
-                      <div className="flex justify-between text-[11px] mono shrink-0" style={{ color: "var(--text-sub)" }}>
-                        <span>{tr(lang, "过去 4 小时", "Past 4 Hours")}</span>
-                        <span>
-                          {snapshot.heartRate.minBpm}–{snapshot.heartRate.peakBpm} bpm
-                        </span>
-                      </div>
-                    </div>
-
-                    {/* Calories — Full-Height Proportional Energy Split Pods (Zero Middle Gap) */}
-                    <div
-                      style={staggerStyle(4)}
-                      onClick={() => openMetricCockpit("calories", "#4EDEA3", "kcal")}
-                      className={`carbon-card carbon-card-interactive ${cardPad} flex flex-col justify-between gap-3 min-h-0 ${enterCls}`}
-                    >
-                      <div className="flex items-center justify-between shrink-0">
-                        <span className="font-semibold text-[13.5px] flex items-center gap-1.5">
-                          <Flame className="w-4 h-4" style={{ color: "var(--secondary)" }} />
-                          {metricTitle("calories", lang)}
-                        </span>
-                        <ExpandChartButton onClick={() => openMetricCockpit("calories", "#4EDEA3", "kcal")} />
-                      </div>
-
-                      <div className="flex items-baseline justify-between shrink-0">
-                        <div className="flex items-baseline gap-1.5">
-                          <span className="mono text-[34px] font-bold leading-none">
-                            {snapshot.calories.totalKcal.toLocaleString()}
-                          </span>
-                          <span className="mono text-[12px]" style={{ color: "var(--text-sub)" }}>
-                            kcal
-                          </span>
-                        </div>
-                        <span className="mono text-[11px]" style={{ color: "var(--secondary)" }}>
-                          {Math.round((snapshot.calories.activeKcal / Math.max(1, snapshot.calories.totalKcal)) * 100)}%{" "}
-                          {tr(lang, "活动", "Active")}
-                        </span>
-                      </div>
-
-                      <div className="flex-1 min-h-0 grid grid-cols-2 gap-2.5">
-                        <div
-                          className="p-3 rounded-xl border flex flex-col justify-between"
-                          style={{ background: "var(--surface-hi)", borderColor: "var(--outline-soft)" }}
-                        >
-                          <div className="text-[11.5px] font-medium" style={{ color: "var(--text-sub)" }}>
-                            {tr(lang, "活动消耗", "Active")}
-                          </div>
-                          <div>
-                            <div className="mono text-[24px] font-bold leading-none" style={{ color: "var(--primary)" }}>
-                              {snapshot.calories.activeKcal}
-                            </div>
-                            <div className="mono text-[10.5px] mt-1" style={{ color: "var(--text-muted)" }}>
-                              kcal
-                            </div>
-                          </div>
-                        </div>
-                        <div
-                          className="p-3 rounded-xl border flex flex-col justify-between"
-                          style={{ background: "var(--surface-hi)", borderColor: "var(--outline-soft)" }}
-                        >
-                          <div className="text-[11.5px] font-medium" style={{ color: "var(--text-sub)" }}>
-                            {tr(lang, "基础代谢", "Resting")}
-                          </div>
-                          <div>
-                            <div className="mono text-[24px] font-bold leading-none">
-                              {snapshot.calories.bmrKcal.toLocaleString()}
-                            </div>
-                            <div className="mono text-[10.5px] mt-1" style={{ color: "var(--text-muted)" }}>
-                              kcal
-                            </div>
-                          </div>
-                        </div>
-                      </div>
-
-                      <div className="shrink-0">
-                        <div className="h-2.5 rounded-full overflow-hidden flex bar-grow-x" style={{ background: "var(--surface-highest)" }}>
-                          <div
-                            style={{
-                              width: `${Math.max(10, (snapshot.calories.activeKcal / Math.max(1, snapshot.calories.totalKcal)) * 100)}%`,
-                              background: "var(--primary)",
-                            }}
-                          />
-                          <div className="flex-1" style={{ background: "var(--secondary)" }} />
-                        </div>
-                      </div>
-                    </div>
-
-                    {/* Stress — Commanding 148px Coaxial Ring + Taller Intraday Distribution */}
-                    <div
-                      style={staggerStyle(5)}
-                      onClick={() => openMetricCockpit("stress", "#FFB95F", "pts")}
-                      className={`carbon-card carbon-card-interactive ${cardPad} flex flex-col justify-between gap-2 min-h-0 ${enterCls}`}
-                    >
-                      <div className="flex items-center justify-between shrink-0">
-                        <span className="font-semibold text-[13.5px] flex items-center gap-1.5">
-                          <Layers className="w-4 h-4" style={{ color: "var(--tertiary)" }} />
-                          {metricTitle("stress", lang)}
-                        </span>
-                        <ExpandChartButton onClick={() => openMetricCockpit("stress", "#FFB95F", "pts")} />
-                      </div>
-                      <div className="flex-1 flex items-center justify-center">
-                        <CenteredStressRing
-                          score={snapshot.stress.averageScore}
-                          restFraction={snapshot.stress.restFraction}
-                          lowFraction={snapshot.stress.lowFraction}
-                          medHighFraction={snapshot.stress.mediumHighFraction}
-                          lang={lang}
-                        />
-                      </div>
-                      <div className="shrink-0">
-                        <div className="flex items-end gap-[3px] h-5 mb-1.5">
-                          {snapshot.stress.stressSeries.slice(0, 20).map((v, i) => (
-                            <span
-                              key={i}
-                              className="flex-1 rounded-xs bar-grow-y"
-                              style={{
-                                height: `${Math.max(24, Math.min(100, v * 1.8))}%`,
-                                background:
-                                  v <= 25 ? "var(--secondary)" : v <= 50 ? "var(--tertiary)" : "var(--primary)",
-                              }}
-                            />
-                          ))}
-                        </div>
-                        <div className="flex justify-between text-[11px]" style={{ color: "var(--text-sub)" }}>
-                          <span className="mono">{tr(lang, `峰值 ${snapshot.stress.maxScore}`, `Max ${snapshot.stress.maxScore}`)}</span>
-                          <span>
-                            {tr(lang, `放松 ${snapshot.stress.restDurationText}`, `Rest ${snapshot.stress.restDurationText}`)}
-                          </span>
-                        </div>
-                      </div>
-                    </div>
-
-                    {/* Steps — Commanding 148px Coaxial Ring + Clear 7-Day Checkmarks */}
-                    <div
-                      style={staggerStyle(6)}
-                      onClick={() => openMetricCockpit("steps", "#FF5541", "steps")}
-                      className={`carbon-card carbon-card-interactive ${cardPad} flex flex-col justify-between gap-2 min-h-0 ${enterCls}`}
-                    >
-                      <div className="flex items-center justify-between shrink-0">
-                        <span className="font-semibold text-[13.5px] flex items-center gap-1.5">
-                          <Footprints className="w-4 h-4" style={{ color: "var(--secondary)" }} />
-                          {metricTitle("steps", lang)}
-                        </span>
-                        <div className="flex items-center gap-1">
-                          <button
-                            type="button"
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              setStepGoalInput(String(snapshot.steps.dailyGoal));
-                              setShowStepGoalEditor((v) => !v);
-                            }}
-                            className="expand-icon-btn !w-7 !h-7"
-                            title={tr(lang, "修改每日步数目标", "Edit Step Goal")}
-                          >
-                            <Edit3 className="w-3 h-3" />
-                          </button>
-                          <ExpandChartButton onClick={() => openMetricCockpit("steps", "#FF5541", "steps")} />
-                        </div>
-                      </div>
-
-                      {showStepGoalEditor ? (
-                        <div className="flex items-center gap-1.5 my-auto" onClick={(e) => e.stopPropagation()}>
-                          <input
-                            type="number"
-                            value={stepGoalInput}
-                            onChange={(e) => setStepGoalInput(e.target.value)}
-                            className="w-full px-2.5 py-1.5 rounded-lg text-xs mono border"
-                            style={{ background: "var(--bg-subpanel)", borderColor: "var(--outline)" }}
-                          />
-                          <button
-                            type="button"
-                            onClick={async () => {
-                              const g = parseInt(stepGoalInput, 10);
-                              if (g >= 1000) {
-                                setSnapshot(await updateStepGoal(g));
-                                setShowStepGoalEditor(false);
-                                showToast(tr(lang, `步数目标已更新为 ${g}`, `Step goal updated to ${g}`));
-                              }
-                            }}
-                            className="px-2.5 py-1.5 rounded-lg text-xs font-semibold cursor-pointer carbon-press"
-                            style={{ background: "var(--primary)", color: "var(--on-primary)" }}
-                          >
-                            OK
-                          </button>
-                        </div>
-                      ) : (
-                        <div className="flex-1 flex items-center justify-center">
-                          <CenteredStepsRing steps={snapshot.steps.totalSteps} goal={snapshot.steps.dailyGoal} />
-                        </div>
-                      )}
-
-                      <div className="shrink-0">
-                        <div className="flex items-center justify-between mb-1.5 text-[11px] mono">
-                          {snapshot.steps.recentWeekDays.map((d) => {
-                            const hit = d.steps >= d.goal;
-                            return hit ? (
-                              <span
-                                key={d.id}
-                                className="w-5 h-5 rounded-full flex items-center justify-center"
-                                style={{ background: "rgba(78,222,163,0.2)", color: "var(--secondary)" }}
-                              >
-                                <Check className="w-3 h-3" />
-                              </span>
-                            ) : (
-                              <span
-                                key={d.id}
-                                className="w-5 h-5 rounded-full flex items-center justify-center font-semibold"
-                                style={{
-                                  background: d.isToday ? "rgba(255,85,65,0.14)" : "transparent",
-                                  color: d.isToday ? "var(--primary)" : "var(--text-muted)",
-                                }}
-                              >
-                                {localizeText(d.shortWeekday, lang)}
-                              </span>
-                            );
-                          })}
-                        </div>
-                        <div className="flex justify-between text-[11px]" style={{ color: "var(--text-sub)" }}>
-                          <span className="mono">{snapshot.steps.distanceKm.toFixed(1)} km</span>
-                          <span className="mono">
-                            {tr(
-                              lang,
-                              `目标 ${snapshot.steps.dailyGoal.toLocaleString()}`,
-                              `Goal ${snapshot.steps.dailyGoal.toLocaleString()}`
-                            )}
-                          </span>
-                        </div>
-                      </div>
-                    </div>
-                  </section>
-
-                  {/* Row 3: Sleep 4-Tier Hypnogram (5 cols) + Weight & Fitness Age Pods (4 cols) + SpO2 & Hydration Pods (3 cols) */}
-                  <section className="grid grid-cols-12 gap-3.5 min-h-0">
-                    {/* Sleep Score & Full 4-Tier Architecture Hypnogram */}
-                    <div
-                      style={staggerStyle(7)}
-                      onClick={() => openMetricCockpit("sleep", "#BDC2FF", "pts")}
-                      className={`col-span-5 carbon-card carbon-card-interactive ${cardPad} flex flex-col justify-between gap-2.5 min-h-0 ${enterCls}`}
-                    >
-                      <div className="flex items-center justify-between shrink-0">
-                        <div className="flex items-center gap-3">
-                          <span className="font-semibold text-[13.5px] flex items-center gap-1.5">
-                            <Moon className="w-4 h-4" style={{ color: "var(--sleep)" }} />
-                            {metricTitle("sleep", lang)}
-                          </span>
-                          <div className="flex items-baseline gap-1">
-                            <span className="mono text-[30px] font-bold leading-none" style={{ color: "var(--sleep)" }}>
-                              {snapshot.sleep.score}
-                            </span>
-                            <span className="text-[11.5px]" style={{ color: "var(--text-sub)" }}>
-                              {tr(lang, "分", "pts")}
-                            </span>
-                          </div>
-                        </div>
-
-                        <div className="flex items-center gap-2.5">
-                          <div className="text-right">
-                            <div className="mono text-[14px] font-bold leading-tight">
-                              {localizeText(snapshot.sleep.totalDurationText, lang)}
-                            </div>
-                            <div className="mono text-[10.5px]" style={{ color: "var(--secondary)" }}>
-                              HRV {snapshot.hrv.lastNightAvgMs} ms
-                            </div>
-                          </div>
-                          <ExpandChartButton onClick={() => openMetricCockpit("sleep", "#BDC2FF", "pts")} />
-                        </div>
-                      </div>
-
-                      <div className="flex-1 min-h-[82px]">
-                        <SleepHypnogramChart
-                          stages={snapshot.sleep.stages}
-                          bedtimeText={snapshot.sleep.bedtimeText}
-                          wakeTimeText={snapshot.sleep.wakeTimeText}
-                          lang={lang}
-                        />
-                      </div>
-
-                      <div className="grid grid-cols-3 gap-2 shrink-0">
-                        {[
-                          [tr(lang, "深睡", "Deep"), snapshot.sleep.deepDurationText, "#94A3FF"],
-                          [tr(lang, "浅睡", "Light"), snapshot.sleep.lightDurationText, "#4EDEA3"],
-                          ["REM", snapshot.sleep.remDurationText, "#FF6B8B"],
-                        ].map(([lbl, val, col]) => (
-                          <div
-                            key={lbl}
-                            className="px-2.5 py-1.5 rounded-lg border flex items-center justify-between text-[11px]"
-                            style={{ background: "var(--surface-hi)", borderColor: "var(--outline-soft)" }}
-                          >
-                            <span className="flex items-center gap-1.5" style={{ color: "var(--text-sub)" }}>
-                              <span className="w-2 h-2 rounded-full" style={{ background: col }} />
-                              {lbl}
-                            </span>
-                            <span className="mono font-bold">{val}</span>
-                          </div>
-                        ))}
-                      </div>
-                    </div>
-
-                    {/* Weight & Fitness Age — Structured 3-Tier Columns With Goal Progress Pods (Zero Horizontal Black Bands) */}
-                    <div
-                      style={staggerStyle(7)}
-                      className={`col-span-4 carbon-card ${cardPad} grid grid-cols-2 gap-3.5 min-h-0 ${enterCls}`}
-                    >
-                      <div className="flex flex-col justify-between gap-2.5 pr-3 border-r" style={{ borderColor: "var(--outline)" }}>
-                        <div className="flex items-center justify-between">
-                          <span className="font-semibold text-[13.5px] flex items-center gap-1.5">
-                            <Scale className="w-4 h-4" style={{ color: "var(--primary)" }} />
-                            {metricTitle("weight", lang)}
-                          </span>
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setWeightInput(String(snapshot.bodyComposition.weightKg));
-                              setGoalWeightInput(String(snapshot.bodyComposition.goalWeightKg ?? 75));
-                              setShowWeightEditor((v) => !v);
-                            }}
-                            className="px-2.5 py-0.5 rounded-full text-[10.5px] font-bold cursor-pointer carbon-press"
-                            style={{ background: "var(--primary)", color: "var(--on-primary)" }}
-                          >
-                            + {tr(lang, "记录", "Log")}
-                          </button>
-                        </div>
-
-                        {showWeightEditor ? (
-                          <div className="space-y-1.5 my-auto">
-                            <input
-                              type="number"
-                              step="0.1"
-                              value={weightInput}
-                              onChange={(e) => setWeightInput(e.target.value)}
-                              placeholder="kg"
-                              className="w-full px-2 py-1.5 rounded-lg text-xs mono border"
-                              style={{ background: "var(--bg-subpanel)", borderColor: "var(--outline)" }}
-                            />
-                            <button
-                              type="button"
-                              onClick={async () => {
-                                const w = parseFloat(weightInput);
-                                const g = parseFloat(goalWeightInput);
-                                if (w > 25) {
-                                  setSnapshot(await logWeight(w, isNaN(g) ? null : g));
-                                  setShowWeightEditor(false);
-                                  showToast(tr(lang, `体重已记录：${w.toFixed(1)} kg`, `Logged ${w.toFixed(1)} kg`));
-                                }
-                              }}
-                              className="w-full py-1.5 rounded-lg text-xs font-semibold cursor-pointer carbon-press"
-                              style={{ background: "var(--secondary)", color: "#082016" }}
-                            >
-                              {tr(lang, "保存", "Save")}
-                            </button>
-                          </div>
-                        ) : (
-                          <div
-                            onClick={() => openMetricCockpit("weight", "#FF5541", "kg")}
-                            className="cursor-pointer"
-                          >
-                            <div className="flex items-baseline gap-1.5">
-                              <span className="mono text-[30px] font-bold leading-none">
-                                {snapshot.bodyComposition.weightKg.toFixed(1)}
-                              </span>
-                              <span className="mono text-[12px]" style={{ color: "var(--text-sub)" }}>
-                                kg
-                              </span>
-                            </div>
-                            <div className="mono text-[11.5px] mt-1.5 font-medium" style={{ color: "var(--secondary)" }}>
-                              {snapshot.bodyComposition.deltaKg >= 0 ? "+" : ""}
-                              {snapshot.bodyComposition.deltaKg.toFixed(1)} kg · BMI {snapshot.bodyComposition.bmi.toFixed(1)}
-                            </div>
-                          </div>
-                        )}
-
-                        <div
-                          onClick={() => openMetricCockpit("weight", "#FF5541", "kg")}
-                          className="p-2.5 rounded-xl border flex flex-col gap-1.5 cursor-pointer"
-                          style={{ background: "var(--surface-hi)", borderColor: "var(--outline-soft)" }}
-                        >
-                          <div className="flex justify-between text-[11px]">
-                            <span style={{ color: "var(--text-sub)" }}>{tr(lang, "目标体重", "Goal")}</span>
-                            <span className="mono font-bold">
-                              {(snapshot.bodyComposition.goalWeightKg ?? 75).toFixed(1)} kg
-                            </span>
-                          </div>
-                          <div className="h-1.5 rounded-full overflow-hidden" style={{ background: "var(--surface-highest)" }}>
-                            <div
-                              className="h-full bar-grow-x"
-                              style={{
-                                width: `${Math.min(
-                                  100,
-                                  Math.max(
-                                    25,
-                                    ((snapshot.bodyComposition.goalWeightKg ?? 75) /
-                                      Math.max(1, snapshot.bodyComposition.weightKg)) *
-                                      100
-                                  )
-                                )}%`,
-                                background: "var(--primary)",
-                              }}
-                            />
-                          </div>
-                        </div>
-                      </div>
-
-                      <div
-                        onClick={() => openMetricCockpit("fitnessAge", "#4EDEA3", "yrs")}
-                        className="flex flex-col justify-between gap-2.5 pl-0.5 cursor-pointer"
-                      >
-                        <div className="flex items-center justify-between">
-                          <span className="font-semibold text-[13.5px] truncate">{metricTitle("fitnessAge", lang)}</span>
-                          <ExpandChartButton onClick={() => openMetricCockpit("fitnessAge", "#4EDEA3", "yrs")} />
-                        </div>
-
-                        <div>
-                          <div className="flex items-baseline gap-1.5">
-                            <span className="mono text-[30px] font-bold leading-none" style={{ color: "var(--secondary)" }}>
-                              {snapshot.fitnessAge.fitnessAge.toFixed(1)}
-                            </span>
-                            <span className="text-[12px]" style={{ color: "var(--text-sub)" }}>
-                              {tr(lang, "岁", "yrs")}
-                            </span>
-                          </div>
-                          <div className="text-[11.5px] mt-1.5 font-medium" style={{ color: "var(--secondary)" }}>
-                            {snapshot.fitnessAge.fitnessAge <= snapshot.fitnessAge.chronologicalAge
-                              ? tr(
-                                  lang,
-                                  `比实际年轻 ${(snapshot.fitnessAge.chronologicalAge - snapshot.fitnessAge.fitnessAge).toFixed(1)} 岁`,
-                                  `${(snapshot.fitnessAge.chronologicalAge - snapshot.fitnessAge.fitnessAge).toFixed(1)} yrs younger`
-                                )
-                              : `${tr(lang, "实际", "Actual")} ${snapshot.fitnessAge.chronologicalAge}`}
-                          </div>
-                        </div>
-
-                        <div
-                          className="p-2.5 rounded-xl border flex flex-col gap-1.5"
-                          style={{ background: "var(--surface-hi)", borderColor: "var(--outline-soft)" }}
-                        >
-                          <div className="flex justify-between text-[11px]">
-                            <span style={{ color: "var(--text-sub)" }}>{tr(lang, "理想目标", "Achievable")}</span>
-                            <span className="mono font-bold" style={{ color: "var(--primary)" }}>
-                              {snapshot.fitnessAge.achievableAge.toFixed(1)} {tr(lang, "岁", "y")}
-                            </span>
-                          </div>
-                          <div className="h-1.5 rounded-full overflow-hidden" style={{ background: "var(--surface-highest)" }}>
-                            <div
-                              className="h-full bar-grow-x"
-                              style={{ width: "74%", background: "var(--secondary)" }}
-                            />
-                          </div>
-                        </div>
-                      </div>
-                    </div>
-
-                    {/* SpO2 & Hydration — Full-Height Metric Pods + Structured Hydration Card */}
-                    <div
-                      style={staggerStyle(7)}
-                      className={`col-span-3 carbon-card ${cardPad} flex flex-col justify-between gap-2.5 min-h-0 ${enterCls}`}
-                    >
-                      <div className="flex items-center justify-between shrink-0">
-                        <span className="font-semibold text-[13.5px]">{tr(lang, "血氧与饮水", "SpO2 & Water")}</span>
-                        <div className="flex items-center gap-1.5">
-                          <button
-                            type="button"
-                            onClick={async () => {
-                              setSnapshot(await updateHydration(250));
-                              showToast(tr(lang, "已补充 +250 ml 饮水", "+250 ml hydration logged"));
-                            }}
-                            className="px-2.5 py-0.5 rounded-full text-[10.5px] mono font-semibold border cursor-pointer carbon-press"
-                            style={{
-                              background: "rgba(78,222,163,0.14)",
-                              borderColor: "rgba(78,222,163,0.35)",
-                              color: "var(--secondary)",
-                            }}
-                          >
-                            +250 ml
-                          </button>
-                          <ExpandChartButton onClick={() => openMetricCockpit("spo2", "#4EDEA3", "%")} />
-                        </div>
-                      </div>
-
-                      <div className="flex-1 min-h-0 grid grid-cols-2 gap-2.5">
-                        <div
-                          onClick={() => openMetricCockpit("spo2", "#4EDEA3", "%")}
-                          className="p-3 rounded-xl border flex flex-col justify-between cursor-pointer"
-                          style={{ background: "var(--surface-hi)", borderColor: "var(--outline-soft)" }}
-                        >
-                          <div className="text-[11px]" style={{ color: "var(--text-sub)" }}>
-                            {tr(lang, "平均血氧", "Avg SpO2")}
-                          </div>
-                          <div>
-                            <div className="mono text-[25px] font-bold leading-none" style={{ color: "var(--secondary)" }}>
-                              {snapshot.spo2Respiration.averageSpo2}%
-                            </div>
-                            <div className="mono text-[10.5px] mt-1" style={{ color: "var(--text-muted)" }}>
-                              {tr(lang, `最低 ${snapshot.spo2Respiration.lowestSpo2}%`, `Min ${snapshot.spo2Respiration.lowestSpo2}%`)}
-                            </div>
-                          </div>
-                        </div>
-                        <div
-                          onClick={() => openMetricCockpit("spo2", "#4EDEA3", "%")}
-                          className="p-3 rounded-xl border flex flex-col justify-between cursor-pointer"
-                          style={{ background: "var(--surface-hi)", borderColor: "var(--outline-soft)" }}
-                        >
-                          <div className="text-[11px]" style={{ color: "var(--text-sub)" }}>
-                            {tr(lang, "睡眠呼吸", "Sleep Resp")}
-                          </div>
-                          <div>
-                            <div className="mono text-[25px] font-bold leading-none" style={{ color: "var(--sleep)" }}>
-                              {snapshot.spo2Respiration.sleepRespiration.toFixed(1)}
-                            </div>
-                            <div className="mono text-[10.5px] mt-1" style={{ color: "var(--text-muted)" }}>
-                              {tr(lang, `日间 ${snapshot.spo2Respiration.wakingRespiration.toFixed(1)}`, `Day ${snapshot.spo2Respiration.wakingRespiration.toFixed(1)}`)}
-                            </div>
-                          </div>
-                        </div>
-                      </div>
-
-                      <div
-                        onClick={() => openMetricCockpit("hydration", "#4EDEA3", "ml")}
-                        className="p-2.5 rounded-xl border shrink-0 cursor-pointer"
-                        style={{ background: "var(--surface-hi)", borderColor: "var(--outline-soft)" }}
-                      >
-                        <div className="flex justify-between text-[11px] mb-1.5">
-                          <span style={{ color: "var(--text-sub)" }}>{tr(lang, "今日饮水", "Hydration")}</span>
-                          <span className="mono font-bold">
-                            {snapshot.hydration.intakeMl} / {snapshot.hydration.goalMl} ml
-                          </span>
-                        </div>
-                        <div className="h-2 rounded-full overflow-hidden" style={{ background: "var(--surface-highest)" }}>
-                          <div
-                            className="h-full transition-all duration-300 bar-grow-x"
-                            style={{
-                              width: `${Math.min(100, (snapshot.hydration.intakeMl / Math.max(1, snapshot.hydration.goalMl)) * 100)}%`,
-                              background: "var(--secondary)",
-                            }}
-                          />
-                        </div>
-                      </div>
-                    </div>
-                  </section>
-                </div>
-              </main>
+              <MyDayV2
+                snapshot={snapshot}
+                lang={lang}
+                padClass={padClass}
+                cardPad={cardPad}
+                enterCls={enterCls}
+                staggerStyle={staggerStyle}
+                showStepGoalEditor={showStepGoalEditor}
+                stepGoalInput={stepGoalInput}
+                setStepGoalInput={setStepGoalInput}
+                setShowStepGoalEditor={setShowStepGoalEditor}
+                onSaveStepGoal={async () => {
+                  const g = parseInt(stepGoalInput, 10);
+                  if (g >= 1000) {
+                    setSnapshot(await updateStepGoal(g));
+                    setShowStepGoalEditor(false);
+                    showToast(tr(lang, `步数目标已更新为 ${g}`, `Step goal updated to ${g}`));
+                  }
+                }}
+                showWeightEditor={showWeightEditor}
+                weightInput={weightInput}
+                setWeightInput={setWeightInput}
+                goalWeightInput={goalWeightInput}
+                setGoalWeightInput={setGoalWeightInput}
+                setShowWeightEditor={setShowWeightEditor}
+                onSaveWeight={async () => {
+                  const w = parseFloat(weightInput);
+                  const g = parseFloat(goalWeightInput);
+                  if (w > 25) {
+                    setSnapshot(await logWeight(w, isNaN(g) ? null : g));
+                    setShowWeightEditor(false);
+                    showToast(tr(lang, `体重已记录：${w.toFixed(1)} kg`, `Logged ${w.toFixed(1)} kg`));
+                  }
+                }}
+                onAddWater={async () => {
+                  setSnapshot(await updateHydration(250));
+                  showToast(tr(lang, "已补充 +250 ml 饮水", "+250 ml hydration logged"));
+                }}
+                onOpenMetricCockpit={openMetricCockpit}
+                onSelectActivity={(actId) => {
+                  setNavViaKeyboard(false);
+                  setActivityFilter("all");
+                  setActivitySearch("");
+                  setSelectedActivityId(actId);
+                  setActiveTab("activities");
+                }}
+                onOpenCalendarHub={() => {
+                  setNavViaKeyboard(false);
+                  setHubSubTab("calendar");
+                  setActiveTab("hub");
+                }}
+              />
             )}
 
             {/* ==================== WORKSPACE 2: ACTIVITIES WORKBENCH (MASTER-DETAIL + LARGE DATA SCROLL) ==================== */}
@@ -1752,7 +1069,7 @@ export default function App() {
                       type="text"
                       value={activitySearch}
                       onChange={(e) => setActivitySearch(e.target.value)}
-                      placeholder={tr(lang, "搜索运动名称或日期…", "Filter workouts…")}
+                      placeholder={tr(lang, "搜索运动名称或日期 · ↑↓ 切换", "Filter workouts · ↑↓ to navigate")}
                       className="w-full pl-8 pr-3 py-2 rounded-xl text-xs border outline-none"
                       style={{ background: "var(--surface)", borderColor: "var(--outline)" }}
                     />
@@ -1804,30 +1121,47 @@ export default function App() {
                             className="grid grid-cols-3 gap-2 mt-3 pt-2.5 border-t text-xs"
                             style={{ borderColor: "var(--outline-soft)" }}
                           >
-                            {act.metrics.slice(0, 3).map((m) => (
-                              <div key={m.id}>
-                                <div className="text-[10px]" style={{ color: "var(--text-sub)" }}>
-                                  {localizeText(m.label, lang)}
+                            {(() => {
+                              const items: Array<[string, string]> =
+                                act.category === "strength"
+                                  ? [
+                                      [tr(lang, "用时", "Time"), act.durationText],
+                                      [tr(lang, "动作组数", "Sets"), `${act.totalSets} ${tr(lang, "组", "s")}`],
+                                      [
+                                        tr(lang, "抗阻容量", "Volume"),
+                                        act.totalVolumeKg > 0
+                                          ? `${Math.round(act.totalVolumeKg).toLocaleString()} kg`
+                                          : `${act.totalReps} ${tr(lang, "次", "r")}`,
+                                      ],
+                                    ]
+                                  : act.category === "run"
+                                  ? [
+                                      [tr(lang, "距离", "Dist"), `${act.distanceKm.toFixed(2)} km`],
+                                      [tr(lang, "用时", "Time"), act.durationText],
+                                      [tr(lang, "配速", "Pace"), act.avgPaceText],
+                                    ]
+                                  : act.distanceKm >= 0.1
+                                  ? [
+                                      [tr(lang, "时长", "Time"), act.durationText],
+                                      [tr(lang, "均/峰心率", "HR"), `${act.avgHr}/${act.maxHr}`],
+                                      [tr(lang, "消耗", "Burn"), `${act.caloriesKcal} kcal`],
+                                    ]
+                                  : [
+                                      [tr(lang, "时长", "Time"), act.durationText],
+                                      [tr(lang, "均/峰心率", "HR"), `${act.avgHr}/${act.maxHr}`],
+                                      [tr(lang, "消耗", "Burn"), `${act.caloriesKcal} kcal`],
+                                    ];
+                              return items.map(([lbl, val]) => (
+                                <div key={lbl}>
+                                  <div className="text-[10px]" style={{ color: "var(--text-muted)" }}>
+                                    {lbl}
+                                  </div>
+                                  <div className="mono font-semibold truncate" style={{ color: "var(--text-main)" }}>
+                                    {val}
+                                  </div>
                                 </div>
-                                <div
-                                  className="mono font-bold truncate"
-                                  style={{
-                                    color:
-                                      m.accent === "primary"
-                                        ? "var(--primary)"
-                                        : m.accent === "secondary"
-                                        ? "var(--secondary)"
-                                        : m.accent === "tertiary"
-                                        ? "var(--tertiary)"
-                                        : m.accent === "hr"
-                                        ? "var(--hr)"
-                                        : "var(--text-main)",
-                                  }}
-                                >
-                                  {localizeText(m.value, lang)}
-                                </div>
-                              </div>
-                            ))}
+                              ));
+                            })()}
                           </div>
                         </div>
                       );
@@ -1929,312 +1263,175 @@ export default function App() {
                         </div>
                       </div>
 
-                      {/* 4 Domain-Specific Hero KPI Cards (Precision Single-Line Scale) */}
-                      {selectedActivity.category === "strength" ? (
-                        <div className="grid grid-cols-4 gap-3.5 shrink-0">
-                          <div className={`carbon-card px-3.5 py-2.5 ${enterCls}`} style={staggerStyle(0)}>
-                            <div className="text-[11px]" style={{ color: "var(--text-sub)" }}>
-                              {tr(lang, "有效动作组数", "Active Sets")}
-                            </div>
-                            <div className="mono text-[20px] font-bold mt-0.5 whitespace-nowrap" style={{ color: "var(--primary)" }}>
-                              {selectedActivity.totalSets}
-                            </div>
-                          </div>
-                          <div className={`carbon-card px-3.5 py-2.5 ${enterCls}`} style={staggerStyle(1)}>
-                            <div className="text-[11px]" style={{ color: "var(--text-sub)" }}>
-                              {tr(lang, "累计次数", "Total Reps")}
-                            </div>
-                            <div className="mono text-[20px] font-bold mt-0.5 whitespace-nowrap" style={{ color: "var(--secondary)" }}>
-                              {selectedActivity.totalReps}
-                            </div>
-                          </div>
-                          <div className={`carbon-card px-3.5 py-2.5 ${enterCls}`} style={staggerStyle(2)}>
-                            <div className="text-[11px]" style={{ color: "var(--text-sub)" }}>
-                              {tr(lang, "抗阻总容量", "Total Volume")}
-                            </div>
-                            <div className="mono text-[20px] font-bold mt-0.5 whitespace-nowrap" style={{ color: "var(--tertiary)" }}>
-                              {Math.round(selectedActivity.totalVolumeKg).toLocaleString()} kg
-                            </div>
-                          </div>
-                          <div className={`carbon-card px-3.5 py-2.5 ${enterCls}`} style={staggerStyle(3)}>
-                            <div className="text-[11px]" style={{ color: "var(--text-sub)" }}>
-                              {tr(lang, "净做功 / 总时长", "Work / Total Time")}
-                            </div>
-                            <div className="mono text-[20px] font-bold mt-0.5 whitespace-nowrap">
-                              {selectedActivity.workDurationText}{" "}
-                              <span className="text-[11px] font-normal" style={{ color: "var(--text-sub)" }}>
-                                / {selectedActivity.durationText}
-                              </span>
-                            </div>
-                          </div>
-                        </div>
-                      ) : (
-                        <div className="grid grid-cols-4 gap-3.5 shrink-0">
-                          <div className={`carbon-card px-3.5 py-2.5 ${enterCls}`} style={staggerStyle(0)}>
-                            <div className="text-[11px]" style={{ color: "var(--text-sub)" }}>
-                              {tr(lang, "运动距离", "Distance")}
-                            </div>
-                            <div className="mono text-[20px] font-bold mt-0.5 whitespace-nowrap">
-                              {selectedActivity.distanceKm.toFixed(2)} km
-                            </div>
-                          </div>
-                          <div className={`carbon-card px-3.5 py-2.5 ${enterCls}`} style={staggerStyle(1)}>
-                            <div className="text-[11px]" style={{ color: "var(--text-sub)" }}>
-                              {tr(lang, "平均配速", "Avg Pace")}
-                            </div>
-                            <div className="mono text-[20px] font-bold mt-0.5 whitespace-nowrap" style={{ color: "var(--secondary)" }}>
-                              {selectedActivity.avgPaceText}
-                            </div>
-                          </div>
-                          <div className={`carbon-card px-3.5 py-2.5 ${enterCls}`} style={staggerStyle(2)}>
-                            <div className="text-[11px]" style={{ color: "var(--text-sub)" }}>
-                              {tr(lang, "腕部功率 / 步频", "Power / Cadence")}
-                            </div>
-                            <div className="mono text-[20px] font-bold mt-0.5 whitespace-nowrap" style={{ color: "var(--primary)" }}>
-                              {selectedActivity.avgPowerW > 0
-                                ? `${selectedActivity.avgPowerW} W`
-                                : `${selectedActivity.cadenceSpm} spm`}
-                            </div>
-                          </div>
-                          <div className={`carbon-card px-3.5 py-2.5 ${enterCls}`} style={staggerStyle(3)}>
-                            <div className="text-[11px]" style={{ color: "var(--text-sub)" }}>
-                              {tr(lang, "平均 / 峰值心率", "Avg / Max HR")}
-                            </div>
-                            <div className="mono text-[20px] font-bold mt-0.5 whitespace-nowrap" style={{ color: "var(--hr)" }}>
-                              {selectedActivity.avgHr}{" "}
-                              <span className="text-[11px] font-normal" style={{ color: "var(--text-sub)" }}>
-                                / {selectedActivity.maxHr} bpm
-                              </span>
-                            </div>
-                          </div>
-                        </div>
-                      )}
+                      {/* 4 Sport-Specific Hero KPI Cards (Neutral Primary Values, Zero Fake 0.00 km / -- Pace) */}
+                      {(() => {
+                        const isStrength = selectedActivity.category === "strength";
+                        const isRun = selectedActivity.category === "run";
+                        const isIndoorNoDist = !isStrength && !isRun && selectedActivity.distanceKm < 0.1;
 
-                      {/* Body Split Strictly Bounded to Viewport Height (Left & Right Match Height; Excess Items Scroll Internally) */}
+                        const kpis: Array<{ label: string; value: string; suffix?: string }> = isStrength
+                          ? [
+                              {
+                                label: tr(lang, "净做功 / 总时长", "Work / Total Time"),
+                                value: selectedActivity.workDurationText,
+                                suffix: `/ ${selectedActivity.durationText}`,
+                              },
+                              {
+                                label: tr(lang, "动作与有效组数", "Sets & Reps"),
+                                value: `${selectedActivity.totalSets} ${tr(lang, "组", "sets")}`,
+                                suffix: `· ${selectedActivity.totalReps} ${tr(lang, "次", "reps")}`,
+                              },
+                              {
+                                label: tr(lang, "抗阻总容量", "Total Volume"),
+                                value: `${Math.round(selectedActivity.totalVolumeKg).toLocaleString()} kg`,
+                              },
+                              {
+                                label: tr(lang, "平均 / 最高心率", "Avg / Max HR"),
+                                value: `${selectedActivity.avgHr}`,
+                                suffix: `/ ${selectedActivity.maxHr} bpm`,
+                              },
+                            ]
+                          : isRun
+                          ? [
+                              {
+                                label: tr(lang, "跑步距离", "Run Distance"),
+                                value: `${selectedActivity.distanceKm.toFixed(2)} km`,
+                              },
+                              {
+                                label: tr(lang, "运动用时", "Duration"),
+                                value: selectedActivity.durationText,
+                              },
+                              {
+                                label: tr(lang, "平均配速", "Avg Pace"),
+                                value: selectedActivity.avgPaceText,
+                              },
+                              {
+                                label: tr(lang, "平均 / 最高心率", "Avg / Max HR"),
+                                value: `${selectedActivity.avgHr}`,
+                                suffix: `/ ${selectedActivity.maxHr} bpm`,
+                              },
+                            ]
+                          : isIndoorNoDist
+                          ? [
+                              {
+                                label: tr(lang, "训练时长", "Duration"),
+                                value: selectedActivity.durationText,
+                              },
+                              {
+                                label: tr(lang, "平均 / 最高心率", "Avg / Max HR"),
+                                value: `${selectedActivity.avgHr}`,
+                                suffix: `/ ${selectedActivity.maxHr} bpm`,
+                              },
+                              {
+                                label: tr(lang, "活动消耗", "Active Burn"),
+                                value: `${selectedActivity.caloriesKcal} kcal`,
+                              },
+                              {
+                                label:
+                                  (selectedActivity.floorsClimbed ?? 0) > 0
+                                    ? tr(lang, "累计攀爬楼层", "Floors Climbed")
+                                    : tr(lang, "有氧训练效果", "Aerobic TE"),
+                                value:
+                                  (selectedActivity.floorsClimbed ?? 0) > 0
+                                    ? `${selectedActivity.floorsClimbed} ${tr(lang, "层", "fl")}`
+                                    : `${selectedActivity.aerobicTe.toFixed(1)}`,
+                              },
+                            ]
+                          : [
+                              {
+                                label: tr(lang, "运动时长", "Duration"),
+                                value: selectedActivity.durationText,
+                              },
+                              {
+                                label: tr(lang, "平均 / 最高心率", "Avg / Max HR"),
+                                value: `${selectedActivity.avgHr}`,
+                                suffix: `/ ${selectedActivity.maxHr} bpm`,
+                              },
+                              {
+                                label: tr(lang, "活动消耗", "Active Burn"),
+                                value: `${selectedActivity.caloriesKcal} kcal`,
+                              },
+                              {
+                                label: tr(lang, "场上移动距离", "Movement Distance"),
+                                value: `${selectedActivity.distanceKm.toFixed(2)} km`,
+                              },
+                            ];
+
+                        return (
+                          <div className="grid grid-cols-4 gap-3.5 shrink-0">
+                            {kpis.map((k, idx) => (
+                              <div
+                                key={k.label}
+                                className={`carbon-card px-3.5 py-2.5 ${enterCls}`}
+                                style={staggerStyle(idx)}
+                              >
+                                <div className="text-[11px]" style={{ color: "var(--text-muted)" }}>
+                                  {k.label}
+                                </div>
+                                <div
+                                  className="mono text-[20px] font-bold mt-0.5 whitespace-nowrap"
+                                  style={{ color: "var(--text-main)" }}
+                                >
+                                  {k.value}{" "}
+                                  {k.suffix && (
+                                    <span className="text-[11px] font-normal" style={{ color: "var(--text-sub)" }}>
+                                      {k.suffix}
+                                    </span>
+                                  )}
+                                </div>
+                              </div>
+                            ))}
+                          </div>
+                        );
+                      })()}
+
+                      {/* Body Split Strictly Bounded to Viewport Height */}
                       {selectedActivity.category === "strength" ? (
-                        <div className="flex-1 min-h-0 grid grid-cols-12 gap-5 overflow-hidden">
-                          <div className={`col-span-6 h-full min-h-0 overflow-hidden ${enterCls}`} style={staggerStyle(4)}>
+                        <div className="flex-1 min-h-0 grid grid-cols-12 gap-4 overflow-hidden">
+                          <div className={`col-span-5 h-full min-h-0 overflow-hidden ${enterCls}`} style={staggerStyle(4)}>
                             <AnatomicalMuscleHeatmapCard
                               activations={selectedActivity.muscleActivations}
                               totalVolumeKg={selectedActivity.totalVolumeKg}
                               lang={lang}
+                              focusedGroup={focusedMuscleGroup}
+                              onFocusGroupChange={setFocusedMuscleGroup}
                             />
                           </div>
 
                           <div
                             style={staggerStyle(5)}
-                            className={`col-span-6 h-full min-h-0 carbon-card p-5 flex flex-col justify-between gap-3.5 overflow-hidden ${enterCls}`}
+                            className={`col-span-7 h-full min-h-0 overflow-hidden ${enterCls}`}
                           >
-                            <div className="flex items-center justify-between shrink-0">
-                              <span className="font-semibold text-sm">
-                                {tr(lang, "动作识别与单组负重编辑", "Recognized Exercise Sets")}
-                              </span>
-                              <span className="mono text-xs" style={{ color: "var(--text-sub)" }}>
-                                {selectedActivity.strengthSets.length} {tr(lang, "组记录", "sets")}
-                              </span>
-                            </div>
-
-                            {/* Internal Scroll Handles 37+ or 100+ Sets Gracefully */}
-                            <div className="flex-1 min-h-0 overflow-y-auto space-y-2 pr-1">
-                              {selectedActivity.strengthSets.map((s) => {
-                                const isEditing =
-                                  editingSet?.activityId === selectedActivity.id && editingSet.set.id === s.id;
-                                return (
-                                  <div
-                                    key={s.id}
-                                    onClick={() =>
-                                      !isEditing &&
-                                      setEditingSet({ activityId: selectedActivity.id, set: { ...s } })
-                                    }
-                                    className="p-3 rounded-xl border cursor-pointer carbon-press"
-                                    style={{
-                                      background: isEditing ? "var(--surface-hi)" : "var(--bg-subpanel)",
-                                      borderColor: isEditing ? "var(--primary)" : "var(--outline-soft)",
-                                    }}
-                                  >
-                                    {isEditing && editingSet ? (
-                                      <div
-                                        className="flex items-center justify-between gap-2"
-                                        onClick={(e) => e.stopPropagation()}
-                                      >
-                                        <span className="text-xs font-semibold">
-                                          {localizeText(s.exerciseName, lang)}
-                                        </span>
-                                        <div className="flex items-center gap-1.5">
-                                          <input
-                                            type="number"
-                                            step="0.5"
-                                            value={editingSet.set.weightKg}
-                                            onChange={(e) =>
-                                              setEditingSet({
-                                                ...editingSet,
-                                                set: {
-                                                  ...editingSet.set,
-                                                  weightKg: parseFloat(e.target.value) || 0,
-                                                },
-                                              })
-                                            }
-                                            className="w-20 px-2 py-1 rounded text-xs mono border"
-                                            style={{ background: "var(--surface)", borderColor: "var(--outline)" }}
-                                          />
-                                          <span className="text-xs mono">kg ×</span>
-                                          <input
-                                            type="number"
-                                            value={editingSet.set.repsCount}
-                                            onChange={(e) =>
-                                              setEditingSet({
-                                                ...editingSet,
-                                                set: {
-                                                  ...editingSet.set,
-                                                  repsCount: parseInt(e.target.value, 10) || 1,
-                                                },
-                                              })
-                                            }
-                                            className="w-14 px-2 py-1 rounded text-xs mono border"
-                                            style={{ background: "var(--surface)", borderColor: "var(--outline)" }}
-                                          />
-                                          <button
-                                            type="button"
-                                            onClick={async () => {
-                                              const next = await updateStrengthSet(
-                                                selectedActivity.id,
-                                                s.id,
-                                                editingSet.set.weightKg,
-                                                editingSet.set.repsCount
-                                              );
-                                              setSnapshot(next);
-                                              setEditingSet(null);
-                                              showToast(tr(lang, "组负重与热力图已同步更新", "Set weight & muscle map updated"));
-                                            }}
-                                            className="px-2.5 py-1 rounded text-xs font-semibold cursor-pointer carbon-press"
-                                            style={{ background: "var(--primary)", color: "var(--on-primary)" }}
-                                          >
-                                            ✓
-                                          </button>
-                                        </div>
-                                      </div>
-                                    ) : (
-                                      <div className="flex items-center justify-between">
-                                        <div className="flex items-center gap-3">
-                                          <span
-                                            className="mono text-xs px-2 py-1 rounded font-bold"
-                                            style={{ background: "rgba(255,85,65,0.16)", color: "var(--primary)" }}
-                                          >
-                                            {s.setNumberText}
-                                          </span>
-                                          <div>
-                                            <div className="text-sm font-semibold">
-                                              {localizeText(s.exerciseName, lang)}{" "}
-                                              <span
-                                                className="text-[11px] mono ml-1"
-                                                style={{ color: "var(--secondary)" }}
-                                              >
-                                                {s.confidenceText}
-                                              </span>
-                                            </div>
-                                            <div className="text-[11px] mono" style={{ color: "var(--text-sub)" }}>
-                                              {tr(
-                                                lang,
-                                                `做功 ${s.workSeconds}s · 休息 ${s.restSeconds}s`,
-                                                `Work ${s.workSeconds}s · Rest ${s.restSeconds}s`
-                                              )}
-                                            </div>
-                                          </div>
-                                        </div>
-                                        <div className="text-right mono">
-                                          <div className="text-sm font-bold" style={{ color: "var(--tertiary)" }}>
-                                            {s.weightKg.toFixed(1)} kg × {s.repsCount}
-                                          </div>
-                                          <div className="text-[10.5px]" style={{ color: "var(--text-sub)" }}>
-                                            {Math.round(s.weightKg * s.repsCount)} kg ✎
-                                          </div>
-                                        </div>
-                                      </div>
-                                    )}
-                                  </div>
-                                );
-                              })}
-                            </div>
-
-                            <div className="pt-2.5 border-t shrink-0 space-y-3" style={{ borderColor: "var(--outline-soft)" }}>
-                              <div className="flex items-center justify-between text-xs">
-                                <span className="font-medium" style={{ color: "var(--text-sub)" }}>
-                                  {tr(
-                                    lang,
-                                    `心率曲线与区间分布 (均值 ${selectedActivity.avgHr} · 峰值 ${selectedActivity.maxHr} bpm)`,
-                                    `Heart Rate Stream & Zones (Avg ${selectedActivity.avgHr} · Peak ${selectedActivity.maxHr} bpm)`
-                                  )}
-                                </span>
-                                {selectedActivity.hrSeries.length >= 2 && (
-                                  <ExpandChartButton
-                                    onClick={() =>
-                                      setLandscapeSpec({
-                                        title: `${localizeText(selectedActivity.title, lang)} · ${tr(lang, "心率曲线", "Heart Rate")}`,
-                                        subtitle: `${selectedActivity.isoDate} · ${selectedActivity.durationText} · ${selectedActivity.hrSeries.length} ${tr(lang, "采样点", "samples")}`,
-                                        accentColor: "#FF8A78",
-                                        unit: "bpm",
-                                        customSeries: {
-                                          labels: buildActivityElapsedLabels(
-                                            selectedActivity.hrSeries.length,
-                                            selectedActivity.durationSeconds
-                                          ),
-                                          primary: selectedActivity.hrSeries,
-                                          primaryLegend: tr(lang, "心率 (bpm)", "Heart Rate (bpm)"),
-                                          averageValue: selectedActivity.avgHr > 0 ? selectedActivity.avgHr : undefined,
-                                        },
-                                      })
-                                    }
-                                  />
-                                )}
-                              </div>
-
-                              {selectedActivity.hrSeries.length >= 2 && (
-                                <div className="h-[122px]">
-                                  <InteractiveTelemetryChart
-                                    series={selectedActivity.hrSeries}
-                                    labels={buildActivityElapsedLabels(
+                            <StrengthSetsPanel
+                              activity={selectedActivity}
+                              lang={lang}
+                              focusedMuscleGroup={focusedMuscleGroup}
+                              onClearMuscleFilter={() => setFocusedMuscleGroup(null)}
+                              onSaveSet={async (actId, setId, weightKg, repsCount) => {
+                                const next = await updateStrengthSet(actId, setId, weightKg, repsCount);
+                                setSnapshot(next);
+                                showToast(tr(lang, "组负重与目标肌群已更新（⌘Z 可撤销）", "Set updated (⌘Z to undo)"));
+                              }}
+                              onExpandHr={() =>
+                                setLandscapeSpec({
+                                  title: `${localizeText(selectedActivity.title, lang)} · ${tr(lang, "心率曲线", "Heart Rate")}`,
+                                  subtitle: `${selectedActivity.isoDate} · ${selectedActivity.durationText} · ${selectedActivity.hrSeries.length} ${tr(lang, "采样点", "samples")}`,
+                                  accentColor: "#FF6E5A",
+                                  unit: "bpm",
+                                  customSeries: {
+                                    labels: buildActivityElapsedLabels(
                                       selectedActivity.hrSeries.length,
                                       selectedActivity.durationSeconds
-                                    )}
-                                    xAxisTickOverride={buildExactGarminElapsedTicks(
-                                      selectedActivity.durationSeconds,
-                                      5
-                                    )}
-                                    color="#FF8A78"
-                                    unit="bpm"
-                                    averageValue={selectedActivity.avgHr > 0 ? selectedActivity.avgHr : undefined}
-                                    meanPrefix={tr(lang, "均值", "Avg")}
-                                    height={122}
-                                    fillContainer={true}
-                                    yTickCount={3}
-                                    xTickCount={5}
-                                    maxPlottedDots={10}
-                                  />
-                                </div>
-                              )}
-
-                              <div
-                                className="h-2 rounded-full overflow-hidden flex bar-grow-x"
-                                style={{ background: "var(--surface-highest)" }}
-                              >
-                                {selectedActivity.hrZones.map((z) => (
-                                  <div
-                                    key={z.zoneLabel}
-                                    style={{
-                                      width: `${z.fraction * 100}%`,
-                                      background:
-                                        z.accent === "hr"
-                                          ? "var(--hr)"
-                                          : z.accent === "tertiary"
-                                          ? "var(--tertiary)"
-                                          : z.accent === "secondary"
-                                          ? "var(--secondary)"
-                                          : "var(--primary)",
-                                    }}
-                                  />
-                                ))}
-                              </div>
-                            </div>
+                                    ),
+                                    primary: selectedActivity.hrSeries,
+                                    primaryLegend: tr(lang, "心率 (bpm)", "Heart Rate (bpm)"),
+                                    averageValue: selectedActivity.avgHr > 0 ? selectedActivity.avgHr : undefined,
+                                  },
+                                })
+                              }
+                              buildElapsedLabels={buildActivityElapsedLabels}
+                              buildElapsedTicks={buildExactGarminElapsedTicks}
+                            />
                           </div>
                         </div>
                       ) : (
@@ -2306,7 +1503,17 @@ export default function App() {
                                 <div className="flex items-center justify-between shrink-0">
                                   <div>
                                     <div className="font-semibold text-sm flex items-center gap-2">
-                                      <span>{tr(lang, "多通道流式遥测曲线", "Multi-Channel Telemetry Stream")}</span>
+                                      <span>
+                                        {activeDef[0] === "pace"
+                                          ? tr(lang, "心率与移动速度", "Heart Rate & Speed")
+                                          : activeDef[0] === "power"
+                                          ? tr(lang, "心率与功率", "Heart Rate & Power")
+                                          : activeDef[0] === "elevation"
+                                          ? tr(lang, "心率与海拔", "Heart Rate & Elevation")
+                                          : activeDef[0] === "cadence"
+                                          ? tr(lang, "心率与步频", "Heart Rate & Cadence")
+                                          : tr(lang, "心率变化曲线", "Heart Rate Curve")}
+                                      </span>
                                       <span
                                         className="px-2 py-0.5 rounded text-[10px] mono font-medium"
                                         style={{ background: "var(--surface-hi)", color: "var(--text-sub)" }}
@@ -2350,6 +1557,7 @@ export default function App() {
                                     )}
 
                                     <ExpandChartButton
+                                      title={tr(lang, "放大本次运动曲线", "Expand workout curve")}
                                       onClick={() => {
                                         setLandscapeSpec({
                                           title: localizeText(selectedActivity.title, lang),
@@ -2411,9 +1619,14 @@ export default function App() {
                                 className={`col-span-6 h-full min-h-0 carbon-card p-5 flex flex-col gap-3 overflow-hidden ${enterCls}`}
                               >
                                 <div className="flex items-center justify-between">
-                                  <span className="font-semibold text-sm">
-                                    {tr(lang, "GPS 双着色赛道轨迹", "Dual-Colored GPS Track")}
-                                  </span>
+                                  <div className="flex items-center gap-2">
+                                    <span className="font-semibold text-sm">
+                                      {tr(lang, "运动轨迹", "Movement Track")}
+                                    </span>
+                                    <span className="mono text-[11px]" style={{ color: "var(--text-muted)" }}>
+                                      {selectedActivity.distanceKm.toFixed(2)} km
+                                    </span>
+                                  </div>
                                   <div className="flex gap-1 text-xs">
                                     <button
                                       type="button"
@@ -2440,7 +1653,11 @@ export default function App() {
                                   </div>
                                 </div>
                                 <div className="flex-1">
-                                  <GpsRouteCanvas points={selectedActivity.routePoints} colorMode={routeColorMode} />
+                                  <GpsRouteCanvas
+                                    points={selectedActivity.routePoints}
+                                    colorMode={routeColorMode}
+                                    totalDistanceKm={selectedActivity.distanceKm}
+                                  />
                                 </div>
                               </div>
                             )}
@@ -2562,10 +1779,12 @@ export default function App() {
                                           className="h-2 rounded-full overflow-hidden"
                                           style={{ background: "var(--surface-highest)" }}
                                         >
-                                          <div
-                                            className="h-full bar-grow-x"
-                                            style={{ width: `${Math.max(4, z.fraction * 100)}%`, background: zCol }}
-                                          />
+                                          {z.seconds > 0 && (
+                                            <div
+                                              className="h-full bar-grow-x"
+                                              style={{ width: `${Math.max(2, z.fraction * 100)}%`, background: zCol }}
+                                            />
+                                          )}
                                         </div>
                                       </div>
                                     );
@@ -2641,7 +1860,7 @@ export default function App() {
                           className="mono text-[11px] px-2.5 py-0.5 rounded-full font-semibold"
                           style={{ background: "rgba(78,222,163,0.15)", color: "var(--secondary)" }}
                         >
-                          VO2 Max {snapshot.performance.vo2Max.toFixed(1)}
+                          VO2 Max {snapshot.performance.vo2Max > 0 ? snapshot.performance.vo2Max.toFixed(1) : "--"}
                         </span>
                       </div>
 
@@ -2676,27 +1895,35 @@ export default function App() {
                       >
                         {snapshot.weeklyVolumes.map((w, idx) => {
                           const maxKm = Math.max(...snapshot.weeklyVolumes.map((b) => b.distanceKm), 1);
-                          const pct = Math.max(14, (w.distanceKm / maxKm) * 100);
+                          const hasDist = w.distanceKm > 0.05;
+                          const pct = hasDist ? Math.max(6, (w.distanceKm / maxKm) * 100) : 0;
                           const isLast = idx === snapshot.weeklyVolumes.length - 1;
                           return (
                             <div key={w.label} className="flex-1 flex flex-col items-center gap-1 h-full justify-end">
                               <span
                                 className="mono text-[10px] font-medium"
-                                style={{ color: isLast ? "var(--primary)" : "var(--text-sub)" }}
+                                style={{ color: !hasDist ? "var(--text-muted)" : isLast ? "var(--text-main)" : "var(--text-sub)" }}
                               >
-                                {w.distanceKm.toFixed(0)}k
+                                {hasDist ? `${w.distanceKm.toFixed(0)}k` : "0k"}
                               </span>
                               <div className="w-full max-w-[26px] flex-1 flex items-end">
-                                <div
-                                  className="w-full rounded-t-md bar-grow-y"
-                                  style={{
-                                    height: `${pct}%`,
-                                    background: isLast
-                                      ? "linear-gradient(180deg, #FF7B6B 0%, rgba(255,85,65,0.42) 100%)"
-                                      : "linear-gradient(180deg, #4EDEA3 0%, rgba(78,222,163,0.28) 100%)",
-                                    borderTop: isLast ? "1.5px solid #FF9E90" : "1.5px solid #8BF3C8",
-                                  }}
-                                />
+                                {hasDist ? (
+                                  <div
+                                    className="w-full rounded-t-md bar-grow-y"
+                                    style={{
+                                      height: `${pct}%`,
+                                      background: isLast
+                                        ? "linear-gradient(180deg, #3DD69C 0%, rgba(61,214,156,0.34) 100%)"
+                                        : "linear-gradient(180deg, rgba(61,214,156,0.68) 0%, rgba(61,214,156,0.18) 100%)",
+                                      borderTop: isLast ? "1.5px solid #79E8BD" : "1px solid rgba(61,214,156,0.5)",
+                                    }}
+                                  />
+                                ) : (
+                                  <div
+                                    className="w-full h-[1.5px] rounded-full"
+                                    style={{ background: "var(--outline)" }}
+                                  />
+                                )}
                               </div>
                               <span className="mono text-[9.5px]" style={{ color: "var(--text-muted)" }}>
                                 {localizeText(w.label, lang)}
@@ -2812,8 +2039,36 @@ export default function App() {
                               {yr}
                             </button>
                           ))}
+                        {trendMetric === "heartRate" && trendRange !== "1D" && (
+                          <button
+                            type="button"
+                            onClick={() => setTrendShowSecondaryHr((v) => !v)}
+                            className="px-2 py-0.5 rounded-md border text-[10.5px] font-medium cursor-pointer carbon-press"
+                            style={{
+                              background: trendShowSecondaryHr ? "rgba(61,214,156,0.12)" : "var(--bg-subpanel)",
+                              borderColor: trendShowSecondaryHr ? "rgba(61,214,156,0.35)" : "var(--outline)",
+                              color: trendShowSecondaryHr ? "var(--secondary)" : "var(--text-sub)",
+                            }}
+                          >
+                            {tr(lang, `对照最高心率：${trendShowSecondaryHr ? "开" : "关"}`, `Peak HR: ${trendShowSecondaryHr ? "On" : "Off"}`)}
+                          </button>
+                        )}
                         <ExpandChartButton
-                          onClick={() => openMetricCockpit(trendMetric, "#FF5541", trendDataset?.unit || "")}
+                          title={tr(lang, `放大 ${metricTitle(trendMetric, lang)}（继承 ${trendRange} 周期）`, `Expand ${metricTitle(trendMetric, lang)} (${trendRange})`)}
+                          onClick={() =>
+                            openMetricCockpit(
+                              trendMetric,
+                              trendMetric === "heartRate" ? "#FF6E5A" : "#3DD69C",
+                              trendDataset?.unit || "",
+                              {
+                                initialRange: trendRange,
+                                initialYear: trendYear,
+                                initialLockedIndex: trendLockedIndex,
+                                initialDataset: trendDataset,
+                                onSyncLockedIndex: setTrendLockedIndex,
+                              }
+                            )
+                          }
                         />
                       </div>
                     </div>
@@ -2821,29 +2076,40 @@ export default function App() {
                     {trendDataset && (
                       <>
                         <div className="flex-1 min-h-0">
-                          <InteractiveTelemetryChart
-                            series={trendDataset.points.map((p) => p.primaryValue)}
-                            secondarySeries={
-                              trendDataset.points.some((p) => p.secondaryValue != null)
-                                ? trendDataset.points.map((p) => p.secondaryValue ?? p.primaryValue)
-                                : undefined
-                            }
-                            labels={trendDataset.points.map((p) => p.dateLabel)}
-                            color="#FF5541"
-                            secondaryColor="#4EDEA3"
-                            unit={trendDataset.unit}
-                            primaryLegend={localizeText(trendDataset.primaryLegend, lang)}
-                            secondaryLegend={
-                              trendDataset.secondaryLegend
-                                ? localizeText(trendDataset.secondaryLegend, lang)
-                                : undefined
-                            }
-                            meanPrefix={tr(lang, "均值", "Avg")}
-                            height={190}
-                            fillContainer={true}
-                            yTickCount={5}
-                            xTickCount={7}
-                          />
+                          {(() => {
+                            const isHrMultiDay = trendMetric === "heartRate" && trendRange !== "1D";
+                            const hasSec = trendDataset.points.some((p) => p.secondaryValue != null && !p.isMissing);
+                            const showSec = hasSec && (!isHrMultiDay || trendShowSecondaryHr);
+                            return (
+                              <InteractiveTelemetryChart
+                                series={trendDataset.points.map((p) => p.primaryValue)}
+                                secondarySeries={
+                                  showSec
+                                    ? trendDataset.points.map((p) => p.secondaryValue ?? p.primaryValue)
+                                    : undefined
+                                }
+                                missingMask={trendDataset.points.map((p) => Boolean(p.isMissing))}
+                                labels={trendDataset.points.map((p) => p.dateLabel)}
+                                color={trendMetric === "heartRate" ? "#FF6E5A" : "#3DD69C"}
+                                secondaryColor="#3DD69C"
+                                unit={trendDataset.unit}
+                                primaryLegend={localizeText(trendDataset.primaryLegend, lang)}
+                                secondaryLegend={
+                                  showSec && trendDataset.secondaryLegend
+                                    ? localizeText(trendDataset.secondaryLegend, lang)
+                                    : undefined
+                                }
+                                lockedIndex={trendLockedIndex}
+                                onLockedIndexChange={setTrendLockedIndex}
+                                enableKeyboardScrub={!landscapeSpec && !showAccountModal && !posterActivity}
+                                meanPrefix={tr(lang, "均值", "Avg")}
+                                height={190}
+                                fillContainer={true}
+                                yTickCount={5}
+                                xTickCount={7}
+                              />
+                            );
+                          })()}
                         </div>
                         <div className="grid grid-cols-4 gap-2.5 shrink-0">
                           {[
@@ -2882,9 +2148,9 @@ export default function App() {
                   >
                     {(
                       [
-                        ["prs", tr(lang, "个人纪录", "Records"), Trophy],
-                        ["workouts", tr(lang, "训练课表", "Workouts"), Dumbbell],
                         ["calendar", tr(lang, "训练日历", "Calendar"), Calendar],
+                        ["workouts", tr(lang, "训练课表", "Workouts"), Dumbbell],
+                        ["prs", tr(lang, "个人纪录与装备", "Records & Gear"), Trophy],
                       ] as const
                     ).map(([k, title, Icon]) => {
                       const active = hubSubTab === k;
@@ -4060,61 +3326,81 @@ export default function App() {
                                 {wk.summary}
                               </p>
 
-                              {/* Visual Interval Intensity Profile */}
-                              <div
-                                className="flex items-end gap-1.5 h-10 p-1.5 rounded-xl border my-2.5 shrink-0"
-                                style={{ background: "var(--bg-subpanel)", borderColor: "var(--outline-soft)" }}
-                              >
-                                {wk.steps.map((st) => {
-                                  const h =
-                                    st.phase === "interval"
-                                      ? "96%"
-                                      : st.phase === "warmup"
-                                      ? "54%"
-                                      : st.phase === "recovery"
-                                      ? "36%"
-                                      : "44%";
-                                  const col =
-                                    st.phase === "interval"
-                                      ? "var(--primary)"
-                                      : st.phase === "warmup"
-                                      ? "var(--tertiary)"
-                                      : "var(--secondary)";
-                                  return (
-                                    <div
-                                      key={st.id}
-                                      className="flex-1 rounded-xs bar-grow-y"
-                                      style={{ height: h, background: col }}
-                                    />
-                                  );
-                                })}
-                              </div>
-
-                              <div className="space-y-1.5 flex-1 min-h-0 overflow-y-auto pr-1">
-                                {wk.steps.map((st) => (
+                              {(wk.stepsSynced === false || wk.steps.length === 0) ? (
+                                <div
+                                  className="my-3 flex-1 rounded-xl border border-dashed p-3.5 flex flex-col items-center justify-center text-center gap-1"
+                                  style={{ background: "var(--bg-subpanel)", borderColor: "var(--outline)" }}
+                                >
+                                  <span className="text-[12px] font-medium" style={{ color: "var(--text-sub)" }}>
+                                    {tr(lang, "详细步骤未同步", "Workout steps not synced")}
+                                  </span>
+                                  <span className="text-[10.5px] leading-relaxed" style={{ color: "var(--text-muted)" }}>
+                                    {tr(
+                                      lang,
+                                      "佳明云端当前仅返回课表时长与概要，未编造热身或冷身分段。",
+                                      "Garmin cloud only returned duration & summary; no synthetic steps generated."
+                                    )}
+                                  </span>
+                                </div>
+                              ) : (
+                                <>
+                                  {/* Visual Interval Intensity Profile */}
                                   <div
-                                    key={st.id}
-                                    className="p-2 rounded-xl border-l-2 text-[11px]"
-                                    style={{
-                                      background: "var(--bg-subpanel)",
-                                      borderLeftColor:
+                                    className="flex items-end gap-1.5 h-10 p-1.5 rounded-xl border my-2.5 shrink-0"
+                                    style={{ background: "var(--bg-subpanel)", borderColor: "var(--outline-soft)" }}
+                                  >
+                                    {wk.steps.map((st) => {
+                                      const h =
+                                        st.phase === "interval"
+                                          ? "96%"
+                                          : st.phase === "warmup"
+                                          ? "54%"
+                                          : st.phase === "recovery"
+                                          ? "36%"
+                                          : "44%";
+                                      const col =
                                         st.phase === "interval"
                                           ? "var(--primary)"
                                           : st.phase === "warmup"
                                           ? "var(--tertiary)"
-                                          : "var(--secondary)",
-                                    }}
-                                  >
-                                    <div className="flex justify-between font-semibold gap-2">
-                                      <span className="truncate">{st.title}</span>
-                                      <span className="mono shrink-0">{st.durationOrDist}</span>
-                                    </div>
-                                    <div className="mono text-[10px] mt-0.5 truncate" style={{ color: "var(--text-sub)" }}>
-                                      {st.targetText}
-                                    </div>
+                                          : "var(--secondary)";
+                                      return (
+                                        <div
+                                          key={st.id}
+                                          className="flex-1 rounded-xs bar-grow-y"
+                                          style={{ height: h, background: col }}
+                                        />
+                                      );
+                                    })}
                                   </div>
-                                ))}
-                              </div>
+
+                                  <div className="space-y-1.5 flex-1 min-h-0 overflow-y-auto pr-1">
+                                    {wk.steps.map((st) => (
+                                      <div
+                                        key={st.id}
+                                        className="p-2 rounded-xl border-l-2 text-[11px]"
+                                        style={{
+                                          background: "var(--bg-subpanel)",
+                                          borderLeftColor:
+                                            st.phase === "interval"
+                                              ? "var(--primary)"
+                                              : st.phase === "warmup"
+                                              ? "var(--tertiary)"
+                                              : "var(--secondary)",
+                                        }}
+                                      >
+                                        <div className="flex justify-between font-semibold gap-2">
+                                          <span className="truncate">{st.title}</span>
+                                          <span className="mono shrink-0">{st.durationOrDist}</span>
+                                        </div>
+                                        <div className="mono text-[10px] mt-0.5 truncate" style={{ color: "var(--text-sub)" }}>
+                                          {st.targetText}
+                                        </div>
+                                      </div>
+                                    ))}
+                                  </div>
+                                </>
+                              )}
                             </div>
                             <div
                               className="text-[11px] mono pt-2 border-t flex justify-between shrink-0"
@@ -4131,188 +3417,23 @@ export default function App() {
                     </div>
                   ))}
 
-                {/* SUB-TAB 3: FULL 7-COLUMN DESKTOP MONTHLY TRAINING CALENDAR (CLEAN HEADER + ENRICHED CELLS) */}
-                {hubSubTab === "calendar" && (() => {
-                  const totalRunKm = snapshot.calendarEntries
-                    .filter((c) => c.kind === "run")
-                    .reduce((acc, c) => acc + c.distanceKm, 0);
-                  const totalMins = snapshot.calendarEntries.reduce((acc, c) => acc + c.durationMinutes, 0);
-                  const totalHoursText =
-                    totalMins >= 60
-                      ? `${Math.floor(totalMins / 60)}h ${totalMins % 60}m`
-                      : `${totalMins}m`;
-                  const curMonth = new Date().getMonth() + 1;
-
-                  return (
-                    <div
-                      style={staggerStyle(0)}
-                      className={`flex-1 min-h-0 carbon-card ${cardPad} flex flex-col gap-3 ${enterCls}`}
-                    >
-                      <div className="flex items-center justify-between shrink-0">
-                        <h3 className="font-semibold text-[15px]">
-                          {tr(lang, `${curMonth}月训练日历`, "Monthly Calendar")}
-                        </h3>
-                        <div className="flex gap-4 mono text-[13px]">
-                          <div className="px-3 py-1 rounded-lg border" style={{ background: "var(--surface-hi)", borderColor: "var(--outline-soft)" }}>
-                            <span className="text-[11px] mr-1.5" style={{ color: "var(--text-sub)" }}>
-                              {tr(lang, "跑步", "Run")}
-                            </span>
-                            <strong style={{ color: "var(--secondary)" }}>{totalRunKm.toFixed(1)} km</strong>
-                          </div>
-                          <div className="px-3 py-1 rounded-lg border" style={{ background: "var(--surface-hi)", borderColor: "var(--outline-soft)" }}>
-                            <span className="text-[11px] mr-1.5" style={{ color: "var(--text-sub)" }}>
-                              {tr(lang, "总时长", "Time")}
-                            </span>
-                            <strong style={{ color: "var(--primary)" }}>{totalHoursText}</strong>
-                          </div>
-                        </div>
-                      </div>
-
-                      {/* 7 Weekday Headers */}
-                      <div
-                        className="grid grid-cols-7 gap-2 text-xs font-semibold px-1 shrink-0"
-                        style={{ color: "var(--text-sub)" }}
-                      >
-                        {[
-                          tr(lang, "周一", "Mon"),
-                          tr(lang, "周二", "Tue"),
-                          tr(lang, "周三", "Wed"),
-                          tr(lang, "周四", "Thu"),
-                          tr(lang, "周五", "Fri"),
-                          tr(lang, "周六", "Sat"),
-                          tr(lang, "周日", "Sun"),
-                        ].map((wd) => (
-                          <div key={wd}>{wd}</div>
-                        ))}
-                      </div>
-
-                      {/* 35-Cell Full-Viewport Calendar Matrix — Rich Single-Entry Cards & Live Today Biometric Cell */}
-                      <div className="flex-1 min-h-0 grid grid-cols-7 grid-rows-5 gap-2">
-                        {calendarGridDays.map((cell) => {
-                          const dayMinutes = cell.entries.reduce((acc, e) => acc + e.durationMinutes, 0);
-                          const isSingleEntry = cell.entries.length === 1;
-                          return (
-                            <div
-                              key={cell.iso}
-                              className="p-2.5 rounded-xl border flex flex-col justify-between gap-1.5 min-h-0 overflow-hidden"
-                              style={{
-                                background: cell.isToday ? "rgba(255,85,65,0.07)" : "var(--bg-subpanel)",
-                                borderColor: cell.isToday ? "var(--primary)" : "var(--outline-soft)",
-                                opacity: cell.inCurrentMonth ? 1 : 0.42,
-                              }}
-                            >
-                              <div className="flex items-center justify-between text-xs mono shrink-0">
-                                <span
-                                  className={`font-bold text-[13px] ${
-                                    cell.isToday ? "px-2 py-0.5 rounded-md text-[11.5px]" : ""
-                                  }`}
-                                  style={
-                                    cell.isToday
-                                      ? { background: "var(--primary)", color: "var(--on-primary)" }
-                                      : { color: cell.entries.length > 0 ? "var(--text-main)" : "var(--text-muted)" }
-                                  }
-                                >
-                                  {cell.isToday ? `${cell.dayNumber} · ${tr(lang, "今日", "Today")}` : cell.dayNumber}
-                                </span>
-                                {dayMinutes > 0 && (
-                                  <span className="text-[10.5px]" style={{ color: "var(--secondary)" }}>
-                                    {dayMinutes}m
-                                  </span>
-                                )}
-                              </div>
-
-                              {cell.entries.length > 0 ? (
-                                <div className="flex-1 min-h-0 overflow-y-auto flex flex-col gap-1">
-                                  {cell.entries.map((ce) => {
-                                    const rawActId = ce.id.startsWith("cal-") ? ce.id.slice(4) : ce.id;
-                                    const matchedAct = snapshot.activities.find((a) => a.id === rawActId);
-                                    return (
-                                      <div
-                                        key={ce.id}
-                                        onClick={() => {
-                                          if (matchedAct) {
-                                            setActivityFilter("all");
-                                            setSelectedActivityId(matchedAct.id);
-                                            setActiveTab("activities");
-                                          }
-                                        }}
-                                        className={`${
-                                          isSingleEntry ? "flex-1 flex flex-col justify-between px-2.5 py-2" : "px-2 py-1"
-                                        } rounded-lg border ${matchedAct ? "cursor-pointer carbon-press hover:brightness-110" : ""}`}
-                                        style={{
-                                          background:
-                                            ce.kind === "planned"
-                                              ? "rgba(78,222,163,0.13)"
-                                              : ce.kind === "strength"
-                                              ? "rgba(255,185,95,0.13)"
-                                              : "rgba(255,85,65,0.14)",
-                                          borderColor:
-                                            ce.kind === "planned"
-                                              ? "rgba(78,222,163,0.38)"
-                                              : ce.kind === "strength"
-                                              ? "rgba(255,185,95,0.38)"
-                                              : "rgba(255,85,65,0.38)",
-                                        }}
-                                      >
-                                        <div
-                                          className={`font-semibold truncate ${
-                                            isSingleEntry ? "text-[12.5px]" : "text-[11px]"
-                                          }`}
-                                        >
-                                          {localizeText(ce.title, lang)}
-                                        </div>
-                                        <div
-                                          className={`mono truncate ${
-                                            isSingleEntry ? "text-[11.5px] font-medium" : "text-[10px]"
-                                          }`}
-                                          style={{ color: isSingleEntry ? "var(--secondary)" : "var(--text-sub)" }}
-                                        >
-                                          {localizeText(ce.metricText, lang)}
-                                        </div>
-                                      </div>
-                                    );
-                                  })}
-                                </div>
-                              ) : cell.isToday ? (
-                                /* Today Live Status Card (Eliminates Empty Red-Bordered Today Box!) */
-                                <div
-                                  onClick={() => setActiveTab("today")}
-                                  className="flex-1 rounded-lg p-2 border flex flex-col justify-between cursor-pointer carbon-press"
-                                  style={{
-                                    background: "rgba(255,255,255,0.03)",
-                                    borderColor: "rgba(255,85,65,0.28)",
-                                  }}
-                                >
-                                  <div className="flex items-center justify-between text-[11px]">
-                                    <span style={{ color: "var(--text-sub)" }}>{tr(lang, "步数", "Steps")}</span>
-                                    <span className="mono font-bold">
-                                      {snapshot.steps.totalSteps.toLocaleString()}
-                                    </span>
-                                  </div>
-                                  <div className="h-1.5 rounded-full overflow-hidden" style={{ background: "var(--surface-highest)" }}>
-                                    <div
-                                      className="h-full bar-grow-x"
-                                      style={{
-                                        width: `${Math.min(100, Math.max(8, (snapshot.steps.totalSteps / Math.max(1, snapshot.steps.dailyGoal)) * 100))}%`,
-                                        background: "var(--primary)",
-                                      }}
-                                    />
-                                  </div>
-                                  <div className="flex justify-between mono text-[10.5px]" style={{ color: "var(--secondary)" }}>
-                                    <span>{tr(lang, `准备度 ${snapshot.readiness.score}`, `Rdy ${snapshot.readiness.score}`)}</span>
-                                    <span>{tr(lang, `电量 ${snapshot.bodyBattery.currentScore}`, `BB ${snapshot.bodyBattery.currentScore}`)}</span>
-                                  </div>
-                                </div>
-                              ) : (
-                                <div className="flex-1" />
-                              )}
-                            </div>
-                          );
-                        })}
-                      </div>
-                    </div>
-                  );
-                })()}
+                {/* SUB-TAB 1 (DEFAULT): FULL MONTH TRAINING CALENDAR + RIGHT IN-PLACE INSPECTOR */}
+                {hubSubTab === "calendar" && (
+                  <TrainingCalendarV2
+                    snapshot={snapshot}
+                    lang={lang}
+                    cardPad={cardPad}
+                    enterCls={enterCls}
+                    onSelectActivity={(actId) => {
+                      setActivityFilter("all");
+                      setActivitySearch("");
+                      setSelectedActivityId(actId);
+                      setActiveTab("activities");
+                    }}
+                    onJumpToWorkoutsTab={() => setHubSubTab("workouts")}
+                    onToast={showToast}
+                  />
+                )}
               </main>
             )}
           </div>
@@ -4320,8 +3441,8 @@ export default function App() {
         </div>
 
         {/* Symmetric Animated Modals (`AnimatePresence`) */}
-        <AnimatePresence>
-          {landscapeSpec && (
+        {isCaptureMode ? (
+          landscapeSpec && (
             <LandscapeChartCockpitModal
               key="cockpit-modal"
               spec={landscapeSpec}
@@ -4329,8 +3450,20 @@ export default function App() {
               reducedMotion={reducedMotion}
               onClose={() => setLandscapeSpec(null)}
             />
-          )}
-        </AnimatePresence>
+          )
+        ) : (
+          <AnimatePresence>
+            {landscapeSpec && (
+              <LandscapeChartCockpitModal
+                key="cockpit-modal"
+                spec={landscapeSpec}
+                lang={lang}
+                reducedMotion={reducedMotion}
+                onClose={() => setLandscapeSpec(null)}
+              />
+            )}
+          </AnimatePresence>
+        )}
 
         <AnimatePresence>
           {posterActivity && (

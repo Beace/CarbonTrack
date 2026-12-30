@@ -37,6 +37,9 @@ export interface ReadinessFactor {
 
 export interface ReadinessTelemetry {
   score: number;
+  hasScore?: boolean;
+  sourceLabel?: string;
+  sleepHistoryNights?: number;
   tierLabel: string;
   headlineAdvice: string;
   isSynthesizedForFr255: boolean;
@@ -71,6 +74,7 @@ export interface TrainingLoadTelemetry {
   lowAerobicPct: number;
   highAerobicPct: number;
   anaerobicPct: number;
+  isSyncedFromDevice?: boolean;
 }
 
 export interface HeartRateTelemetry {
@@ -297,6 +301,7 @@ export interface ActivityItem {
   maxHr: number;
   avgPowerW: number;
   elevationGainM: number;
+  floorsClimbed?: number;
   cadenceSpm: number;
   gctMs: number;
   gearName?: string | null;
@@ -368,6 +373,7 @@ export interface StructuredWorkoutItem {
   loadEstimate: number;
   summary: string;
   recommendedForReadiness: boolean;
+  stepsSynced?: boolean;
   steps: WorkoutStepItem[];
 }
 
@@ -431,6 +437,7 @@ export interface MetricTrendPoint {
   secondaryValue?: number | null;
   goalValue?: number | null;
   summaryText: string;
+  isMissing?: boolean;
 }
 
 export interface MetricTrendDataset {
@@ -449,6 +456,9 @@ export interface MetricTrendDataset {
   lowValue: string;
   extraLabel: string;
   extraValue: string;
+  validDays?: number;
+  totalDays?: number;
+  isDemoFallback?: boolean;
   points: MetricTrendPoint[];
 }
 
@@ -459,6 +469,11 @@ export interface LandscapeChartSpec {
   secondaryColor?: string;
   unit: string;
   metricKind?: HomeMetricKind;
+  initialRange?: MetricTimeRange;
+  initialYear?: number | null;
+  initialLockedIndex?: number | null;
+  initialDataset?: MetricTrendDataset | null;
+  onSyncLockedIndex?: (idx: number | null) => void;
   customSeries?: {
     labels: string[];
     primary: number[];

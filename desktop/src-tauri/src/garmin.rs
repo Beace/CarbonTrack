@@ -1,6 +1,6 @@
 use crate::demo::{
-    compute_muscle_activations, compute_readiness, make_demo_snapshot, normalized_activity_title,
-    summarize_trend_dataset, synthesize_demo_trend,
+    compute_muscle_activations, compute_readiness, make_empty_live_snapshot,
+    normalized_activity_title, summarize_trend_dataset, synthesize_demo_trend,
 };
 use crate::models::*;
 use base64::Engine;
@@ -1974,40 +1974,17 @@ pub fn parse_structured_workouts(
             }
         }
         let step_count = parsed_steps.len();
-        if parsed_steps.is_empty() {
-            let main_dur = if est_mins > 15 {
-                format!("{} 分钟", est_mins - 15)
-            } else {
-                duration_text.clone()
-            };
-            parsed_steps = vec![
-                WorkoutStepItem {
-                    id: format!("{id}-w"),
-                    phase: "warmup".into(),
-                    title: "热身激活".into(),
-                    duration_or_dist: "10:00".into(),
-                    target_text: "心率 Z1–Z2".into(),
-                },
-                WorkoutStepItem {
-                    id: format!("{id}-m"),
-                    phase: "interval".into(),
-                    title: title.clone(),
-                    duration_or_dist: main_dur,
-                    target_text: "按佳明手表课表引导执行".into(),
-                },
-                WorkoutStepItem {
-                    id: format!("{id}-c"),
-                    phase: "cooldown".into(),
-                    title: "冷身放松".into(),
-                    duration_or_dist: "05:00".into(),
-                    target_text: "呼吸平复".into(),
-                },
-            ];
-        }
+        let steps_synced = step_count > 0;
 
         let desc = j_str(raw.get("description")).unwrap_or_default();
         let lower = title.to_lowercase();
-        let summary = if !desc.is_empty() && desc.chars().count() <= 42 {
+        let summary = if !steps_synced {
+            if est_mins > 0 {
+                format!("预计 {duration_text} · 详细步骤未同步")
+            } else {
+                "详细步骤未同步".into()
+            }
+        } else if !desc.is_empty() && desc.chars().count() <= 42 {
             desc
         } else if sport == "力量训练" || lower.contains("力量") || lower.contains("核心") {
             if step_count > 1 {
@@ -2034,7 +2011,7 @@ pub fn parse_structured_workouts(
         let load_estimate = if est_mins > 0 {
             ((est_mins as f64) * if lower.contains("间歇") || lower.contains("阈值") { 2.1 } else { 1.45 }).round() as i32
         } else {
-            68
+            0
         };
 
         out.push(StructuredWorkoutItem {
@@ -2045,6 +2022,7 @@ pub fn parse_structured_workouts(
             load_estimate,
             summary,
             recommended_for_readiness: false,
+            steps_synced,
             steps: parsed_steps,
         });
 
@@ -2180,6 +2158,7 @@ pub async fn fetch_full_telemetry(
     let now = Local::now();
     let today = now.date_naive();
     let date_str = today.format("%Y-%m-%d").to_string();
+    let six_days_ago = (today - Duration::days(6)).format("%Y-%m-%d").to_string();
     let twenty_seven_days_ago = (today - Duration::days(27)).format("%Y-%m-%d").to_string();
     let year_ago = (today - Duration::days(365)).format("%Y-%m-%d").to_string();
 
@@ -2265,6 +2244,7 @@ pub async fn fetch_full_telemetry(
     } else {
         format!("/wellness-service/wellness/dailySummaryChart/{encoded_name}?date={date_str}")
     };
+    let sleep_7d_path = format!("/wellness-service/stats/daily/sleep/score/{six_days_ago}/{date_str}");
 
     let avatar_url_for_dl = session.avatar_url.clone();
     let avatar_region = session.region;
@@ -2295,6 +2275,7 @@ pub async fn fetch_full_telemetry(
         workouts_v,
         lactate_v,
         daily_chart_v,
+        sleep_7d_v,
     ) = tokio::join!(
         async {
             if let Some(ref u) = avatar_url_for_dl {
@@ -2327,6 +2308,7 @@ pub async fn fetch_full_telemetry(
         get_json_opt(client, &gateway, &token, workouts_path),
         get_json_opt(client, &gateway, &token, lactate_path),
         get_json_opt(client, &gateway, &token, &daily_chart_path),
+        get_json_opt(client, &gateway, &token, &sleep_7d_path),
     );
 
     if let Some(ref us) = user_settings_v {
@@ -2368,12 +2350,14 @@ pub async fn fetch_full_telemetry(
         return Err("未能从佳明云端拉取到有效遥测数据，请检查登录凭证是否有效。".into());
     }
 
-    let mut snap = make_demo_snapshot();
-    snap.schema_version = 5;
+    // Start from a 100% clean zero-demo baseline so NO demo values or fake events can ever bleed into live syncs.
+    let mut snap = make_empty_live_snapshot(session.region);
+    snap.schema_version = 7;
     snap.is_demo_data = false;
     snap.is_connected = true;
     snap.region = session.region;
     snap.last_updated_iso = now.to_rfc3339();
+    snap.watch_last_sync_time_text = Some(now.format("%H:%M").to_string());
 
     let user_name = session
         .full_name
@@ -2485,9 +2469,38 @@ pub async fn fetch_full_telemetry(
             }
         }
         if let Some(rest_sec) = j_i32(sum.get("restStressDuration")) {
-            snap.stress.rest_duration_text = fmt_hm(rest_sec);
+            snap.stress.rest_duration_text = fmt_hm(rest_sec.max(0));
+            let low_sec = j_i32(sum.get("lowStressDuration")).unwrap_or(0).max(0);
+            let med_sec = j_i32(sum.get("mediumStressDuration")).unwrap_or(0).max(0);
+            let high_sec = j_i32(sum.get("highStressDuration")).unwrap_or(0).max(0);
+            snap.stress.low_duration_text = fmt_hm(low_sec);
+            snap.stress.medium_duration_text = fmt_hm(med_sec);
+            snap.stress.high_duration_text = fmt_hm(high_sec);
+            let tot = (rest_sec.max(0) + low_sec + med_sec + high_sec) as f64;
+            if tot > 0.0 {
+                snap.stress.rest_fraction = rest_sec.max(0) as f64 / tot;
+                snap.stress.low_fraction = low_sec as f64 / tot;
+                snap.stress.medium_high_fraction = (med_sec + high_sec) as f64 / tot;
+            }
         }
 
+        if let Some(avg_sp) = j_i32(sum.get("averageSpo2")).or_else(|| j_i32(sum.get("latestSpo2"))) {
+            if (70..=100).contains(&avg_sp) && snap.spo2_respiration.average_spo2 == 0 {
+                snap.spo2_respiration.average_spo2 = avg_sp;
+            }
+        }
+        if let Some(low_sp) = j_i32(sum.get("lowestSpo2")) {
+            if (70..=100).contains(&low_sp) && snap.spo2_respiration.lowest_spo2 == 0 {
+                snap.spo2_respiration.lowest_spo2 = low_sp;
+            }
+        }
+        if let Some(resp_w) = j_f64(sum.get("avgWakingRespirationValue"))
+            .or_else(|| j_f64(sum.get("latestRespirationValue")))
+        {
+            if (5.0..=45.0).contains(&resp_w) && snap.spo2_respiration.waking_respiration <= 0.0 {
+                snap.spo2_respiration.waking_respiration = (resp_w * 10.0).round() / 10.0;
+            }
+        }
         if let Some(bb_now) = j_i32(sum.get("bodyBatteryMostRecentValue")) {
             if bb_now > 0 {
                 snap.body_battery.current_score = bb_now;
@@ -2594,7 +2607,7 @@ pub async fn fetch_full_telemetry(
         }
     }
 
-    // Parse Body Battery series (3-min Garmin intervals -> up to 180 points)
+    // Parse Body Battery series & authentic device events only (zero fake demo events!)
     if let Some(bb_arr) = bb_v.as_ref().and_then(|v| v.as_array()).and_then(|a| a.first()) {
         if let Some(vals) = bb_arr.get("bodyBatteryValuesArray").and_then(|v| v.as_array()) {
             let valid: Vec<f64> = vals
@@ -2605,6 +2618,34 @@ pub async fn fetch_full_telemetry(
             if valid.len() >= 4 {
                 snap.body_battery.series = downsample_series(&valid, 180);
             }
+        }
+        if let Some(ev_arr) = bb_arr.get("bodyBatteryActivityEventList").and_then(|v| v.as_array()) {
+            let mut real_events = Vec::new();
+            for (idx, ev) in ev_arr.iter().take(6).enumerate() {
+                let impact = j_i32(ev.get("bodyBatteryImpact")).unwrap_or(0);
+                if impact == 0 {
+                    continue;
+                }
+                let ev_type = j_str(ev.get("eventType")).unwrap_or_default();
+                let start_s = j_str(ev.get("eventStartTimeGmt"))
+                    .and_then(|s| s.get(11..16).map(|t| t.to_string()))
+                    .unwrap_or_default();
+                let title = match ev_type.to_uppercase().as_str() {
+                    "SLEEP" => "睡眠充能".into(),
+                    "NAP" => "小憩充能".into(),
+                    "ACTIVITY" => "运动消耗".into(),
+                    "STRESS" => "高压力消耗".into(),
+                    _ => if impact > 0 { "时段充能".into() } else { "时段消耗".into() },
+                };
+                real_events.push(BodyBatteryEvent {
+                    id: format!("bb-ev-{idx}"),
+                    time_text: start_s,
+                    title,
+                    delta_score: impact,
+                    category: ev_type,
+                });
+            }
+            snap.body_battery.events = real_events;
         }
     }
 
@@ -2619,7 +2660,7 @@ pub async fn fetch_full_telemetry(
         }
     }
 
-    // Parse Sleep
+    // Parse Sleep (authentic bedtime/wake time, real stages or proportional blocks from real durations)
     if let Some(sl_root) = sleep_v.as_ref() {
         let dto = sl_root.get("dailySleepDTO").unwrap_or(sl_root);
         if let Some(score) = dto
@@ -2638,14 +2679,119 @@ pub async fn fetch_full_telemetry(
                 snap.sleep.total_duration_text = format!("{h}时 {m}分");
             }
         }
-        if let Some(deep) = j_i32(dto.get("deepSleepSeconds")) {
-            snap.sleep.deep_duration_text = fmt_hm(deep);
+        let deep_s = j_i32(dto.get("deepSleepSeconds")).unwrap_or(0).max(0);
+        let light_s = j_i32(dto.get("lightSleepSeconds")).unwrap_or(0).max(0);
+        let rem_s = j_i32(dto.get("remSleepSeconds")).unwrap_or(0).max(0);
+        let awake_s = j_i32(dto.get("awakeSleepSeconds")).unwrap_or(0).max(0);
+        if deep_s > 0 {
+            snap.sleep.deep_duration_text = fmt_hm(deep_s);
         }
-        if let Some(light) = j_i32(dto.get("lightSleepSeconds")) {
-            snap.sleep.light_duration_text = fmt_hm(light);
+        if light_s > 0 {
+            snap.sleep.light_duration_text = fmt_hm(light_s);
         }
-        if let Some(rem) = j_i32(dto.get("remSleepSeconds")) {
-            snap.sleep.rem_duration_text = fmt_hm(rem);
+        if rem_s > 0 {
+            snap.sleep.rem_duration_text = fmt_hm(rem_s);
+        }
+        let fmt_gmt_hm = |val: Option<&Value>| -> Option<String> {
+            let ms = val.and_then(|v| v.as_i64())?;
+            if ms > 1_000_000_000_000 {
+                chrono::DateTime::from_timestamp_millis(ms)
+                    .map(|dt| dt.with_timezone(&Local).format("%H:%M").to_string())
+            } else {
+                None
+            }
+        };
+        let fmt_local_wall_hm = |val: Option<&Value>| -> Option<String> {
+            let ms = val.and_then(|v| v.as_i64())?;
+            if ms > 1_000_000_000_000 {
+                chrono::DateTime::from_timestamp_millis(ms)
+                    .map(|dt| dt.format("%H:%M").to_string())
+            } else {
+                None
+            }
+        };
+        if let Some(bed) = fmt_gmt_hm(dto.get("sleepStartTimestampGMT"))
+            .or_else(|| fmt_local_wall_hm(dto.get("sleepStartTimestampLocal")))
+        {
+            snap.sleep.bedtime_text = bed;
+        }
+        if let Some(wake) = fmt_gmt_hm(dto.get("sleepEndTimestampGMT"))
+            .or_else(|| fmt_local_wall_hm(dto.get("sleepEndTimestampLocal")))
+        {
+            snap.sleep.wake_time_text = wake;
+        }
+        if let Some(sl_resp) = j_f64(dto.get("averageRespirationValue")) {
+            if (5.0..=45.0).contains(&sl_resp) && snap.spo2_respiration.sleep_respiration <= 0.0 {
+                snap.spo2_respiration.sleep_respiration = (sl_resp * 10.0).round() / 10.0;
+            }
+        }
+        if let Some(sl_spo2) = j_i32(dto.get("averageSpO2Value")) {
+            if (70..=100).contains(&sl_spo2) && snap.spo2_respiration.average_spo2 == 0 {
+                snap.spo2_respiration.average_spo2 = sl_spo2;
+            }
+        }
+        if let Some(sl_spo2_lo) = j_i32(dto.get("lowestSpO2Value")) {
+            if (70..=100).contains(&sl_spo2_lo) && snap.spo2_respiration.lowest_spo2 == 0 {
+                snap.spo2_respiration.lowest_spo2 = sl_spo2_lo;
+            }
+        }
+        if let Some(need_m) = dto.pointer("/sleepNeed/actual").and_then(|v| j_i32(Some(v))).filter(|&m| m > 120) {
+            snap.sleep.recommended_duration_text = fmt_hm(need_m * 60);
+        }
+        if let Some(levels) = sl_root.get("sleepLevels").and_then(|v| v.as_array()) {
+            let mut blocks = Vec::new();
+            for (idx, lv) in levels.iter().take(48).enumerate() {
+                let code = j_i32(lv.get("activityLevel")).unwrap_or(-1);
+                let kind = match code {
+                    0 => "deep",
+                    1 => "light",
+                    2 => "rem",
+                    3 => "awake",
+                    _ => continue,
+                };
+                let s_ms = lv.get("startGMT").and_then(|v| v.as_str()).and_then(|s| chrono::NaiveDateTime::parse_from_str(s, "%Y-%m-%dT%H:%M:%S%.f").ok());
+                let e_ms = lv.get("endGMT").and_then(|v| v.as_str()).and_then(|s| chrono::NaiveDateTime::parse_from_str(s, "%Y-%m-%dT%H:%M:%S%.f").ok());
+                let dur_m = match (s_ms, e_ms) {
+                    (Some(a), Some(b)) => ((b - a).num_seconds().max(60) as f64) / 60.0,
+                    _ => 15.0,
+                };
+                blocks.push(SleepStageBlock {
+                    id: format!("sl-{idx}"),
+                    kind: kind.into(),
+                    weight: dur_m.clamp(2.0, 180.0),
+                });
+            }
+            if !blocks.is_empty() {
+                snap.sleep.stages = blocks;
+            }
+        }
+        if snap.sleep.stages.is_empty() && (deep_s + light_s + rem_s > 0) {
+            let mut blocks = Vec::new();
+            if light_s > 0 {
+                blocks.push(SleepStageBlock { id: "sp-l1".into(), kind: "light".into(), weight: (light_s as f64 * 0.30 / 60.0).max(10.0) });
+            }
+            if deep_s > 0 {
+                blocks.push(SleepStageBlock { id: "sp-d1".into(), kind: "deep".into(), weight: (deep_s as f64 * 0.60 / 60.0).max(8.0) });
+            }
+            if light_s > 0 {
+                blocks.push(SleepStageBlock { id: "sp-l2".into(), kind: "light".into(), weight: (light_s as f64 * 0.40 / 60.0).max(10.0) });
+            }
+            if rem_s > 0 {
+                blocks.push(SleepStageBlock { id: "sp-r1".into(), kind: "rem".into(), weight: (rem_s as f64 * 0.45 / 60.0).max(8.0) });
+            }
+            if deep_s > 0 {
+                blocks.push(SleepStageBlock { id: "sp-d2".into(), kind: "deep".into(), weight: (deep_s as f64 * 0.40 / 60.0).max(8.0) });
+            }
+            if awake_s >= 180 {
+                blocks.push(SleepStageBlock { id: "sp-a1".into(), kind: "awake".into(), weight: (awake_s as f64 / 60.0).clamp(3.0, 20.0) });
+            }
+            if rem_s > 0 {
+                blocks.push(SleepStageBlock { id: "sp-r2".into(), kind: "rem".into(), weight: (rem_s as f64 * 0.55 / 60.0).max(8.0) });
+            }
+            if light_s > 0 {
+                blocks.push(SleepStageBlock { id: "sp-l3".into(), kind: "light".into(), weight: (light_s as f64 * 0.30 / 60.0).max(10.0) });
+            }
+            snap.sleep.stages = blocks;
         }
     }
 
@@ -2806,23 +2952,72 @@ pub async fn fetch_full_telemetry(
             if let Some(latest) = list.first() {
                 if let Some(grams) = j_f64(latest.get("weight")) {
                     let kg = if grams > 500.0 { grams / 1000.0 } else { grams };
-                    snap.body_composition.weight_kg = (kg * 10.0).round() / 10.0;
+                    if (25.0..=250.0).contains(&kg) {
+                        snap.body_composition.weight_kg = (kg * 10.0).round() / 10.0;
+                    }
                 }
                 if let Some(bmi) = j_f64(latest.get("bmi")) {
+                    if (10.0..=60.0).contains(&bmi) {
+                        snap.body_composition.bmi = (bmi * 10.0).round() / 10.0;
+                    }
+                }
+                if let Some(dt_s) = j_str(latest.get("calendarDate")) {
+                    snap.body_composition.updated_date_text = format!("更新于 {}", dt_s.get(5..10).unwrap_or(&dt_s));
+                }
+                if let Some(prev) = list.get(1).and_then(|p| j_f64(p.get("weight"))) {
+                    let prev_kg = if prev > 500.0 { prev / 1000.0 } else { prev };
+                    snap.body_composition.delta_kg = ((snap.body_composition.weight_kg - prev_kg) * 10.0).round() / 10.0;
+                }
+            }
+        }
+    }
+    // Fallback to Garmin user profile saved weight/height & VO2 Max if recent 30d weight log is empty
+    if let Some(us) = user_settings_v.as_ref() {
+        if snap.body_composition.weight_kg <= 0.0 {
+            if let Some(raw_w) = us.pointer("/userData/weight").and_then(|v| j_f64(Some(v))) {
+                let kg = if raw_w > 500.0 { raw_w / 1000.0 } else { raw_w };
+                if (25.0..=250.0).contains(&kg) {
+                    snap.body_composition.weight_kg = (kg * 10.0).round() / 10.0;
+                    snap.body_composition.updated_date_text = "档案同步".into();
+                }
+            }
+        }
+        if snap.body_composition.bmi <= 0.0 && snap.body_composition.weight_kg > 0.0 {
+            if let Some(cm) = us.pointer("/userData/height").and_then(|v| j_f64(Some(v))) {
+                let m = if cm > 3.0 { cm / 100.0 } else { cm };
+                if (1.0..=2.5).contains(&m) {
+                    let bmi = snap.body_composition.weight_kg / (m * m);
                     snap.body_composition.bmi = (bmi * 10.0).round() / 10.0;
                 }
+            }
+        }
+        if snap.performance.vo2_max <= 0.0 {
+            if let Some(vo2) = us
+                .pointer("/userData/vo2MaxRunning")
+                .or_else(|| us.pointer("/userData/vo2MaxCycling"))
+                .and_then(|v| j_f64(Some(v)))
+                .filter(|&v| v > 15.0)
+            {
+                snap.performance.vo2_max = (vo2 * 10.0).round() / 10.0;
             }
         }
     }
     if let Some(fa) = fit_age_v.as_ref() {
         if let Some(age) = j_f64(fa.get("fitnessAge")) {
             snap.fitness_age.fitness_age = (age * 10.0).round() / 10.0;
+            snap.fitness_age.updated_date_text = format!("更新于 {}月{}日", today.month(), today.day());
         }
         if let Some(ch) = j_i32(fa.get("chronologicalAge")) {
             snap.fitness_age.chronological_age = ch;
         }
         if let Some(ach) = j_f64(fa.get("achievableFitnessAge")) {
             snap.fitness_age.achievable_age = (ach * 10.0).round() / 10.0;
+        }
+        if let Some(rhr_val) = fa.pointer("/components/rhr/value").and_then(|v| j_i32(Some(v))) {
+            snap.fitness_age.rhr = rhr_val;
+        }
+        if let Some(vig_val) = fa.pointer("/components/vigorousDaysAvg/value").and_then(|v| j_i32(Some(v))) {
+            snap.fitness_age.vigorous_minutes_avg = vig_val;
         }
     }
     if let Some(rc) = race_v.as_ref() {
@@ -2862,13 +3057,74 @@ pub async fn fetch_full_telemetry(
         }
     }
 
-    // Training Status / ACWR
+    // Authentic Training Status / ACWR / Load Balance from Garmin Connect (zero demo bleed!)
     if let Some(tr_obj) = training_v.as_ref() {
         if let Some(vo2) = tr_obj
             .pointer("/mostRecentVO2Max/generic/vo2MaxPreciseValue")
+            .or_else(|| tr_obj.pointer("/mostRecentVO2Max/generic/vo2MaxValue"))
+            .or_else(|| tr_obj.pointer("/mostRecentVO2Max/cycling/vo2MaxPreciseValue"))
             .and_then(|v| j_f64(Some(v)))
+            .filter(|&v| v > 15.0)
         {
             snap.performance.vo2_max = (vo2 * 10.0).round() / 10.0;
+        }
+        if let Some(ts_map) = tr_obj
+            .pointer("/mostRecentTrainingStatus/latestTrainingStatusData")
+            .and_then(|v| v.as_object())
+        {
+            if let Some(ts_entry) = ts_map.values().next() {
+                if let Some(dto) = ts_entry.get("acuteTrainingLoadDTO") {
+                    let acute = j_f64(dto.get("dailyTrainingLoadAcute")).unwrap_or(0.0).round() as i32;
+                    let chronic = j_f64(dto.get("dailyTrainingLoadChronic")).unwrap_or(0.0).round() as i32;
+                    let ratio = j_f64(dto.get("dailyAcuteChronicWorkloadRatio")).unwrap_or_else(|| {
+                        if chronic > 0 {
+                            ((acute as f64 / chronic as f64) * 100.0).round() / 100.0
+                        } else {
+                            0.0
+                        }
+                    });
+                    if acute > 0 || chronic > 0 {
+                        snap.training_status.seven_day_load = acute;
+                        snap.training_status.chronic_load = chronic;
+                        snap.training_status.acwr = (ratio * 100.0).round() / 100.0;
+                        snap.training_status.is_synced_from_device = true;
+                        let st_raw = j_str(dto.get("acwrStatus"))
+                            .or_else(|| j_str(ts_entry.get("trainingStatusFeedbackPhrase")))
+                            .unwrap_or_default()
+                            .to_uppercase();
+                        let (word, full) = if st_raw.contains("HIGH") || ratio > 1.35 {
+                            ("负荷偏高", "负荷高于基线 · 注意恢复")
+                        } else if st_raw.contains("LOW") || (ratio > 0.0 && ratio < 0.8) {
+                            ("恢复减量", "低于适宜负荷区间")
+                        } else if st_raw.contains("OPTIMAL") || (0.8..=1.35).contains(&ratio) {
+                            ("高效", "高效推进 · 最佳通道")
+                        } else {
+                            ("维持", "稳定维持阶段")
+                        };
+                        snap.training_status.short_status_word = word.into();
+                        snap.training_status.status_label = full.into();
+                    }
+                }
+            }
+        }
+        if let Some(lb_map) = tr_obj
+            .pointer("/mostRecentTrainingLoadBalance/metricsTrainingLoadBalanceDTOMap")
+            .and_then(|v| v.as_object())
+        {
+            if let Some(lb_entry) = lb_map.values().next() {
+                let low = j_f64(lb_entry.get("monthlyLoadAerobicLow")).unwrap_or(0.0).max(0.0);
+                let high = j_f64(lb_entry.get("monthlyLoadAerobicHigh")).unwrap_or(0.0).max(0.0);
+                let ana = j_f64(lb_entry.get("monthlyLoadAnaerobic")).unwrap_or(0.0).max(0.0);
+                let sum = low + high + ana;
+                if sum > 0.0 {
+                    let low_p = ((low / sum) * 100.0).round() as i32;
+                    let high_p = ((high / sum) * 100.0).round() as i32;
+                    let ana_p = (100 - low_p - high_p).max(0);
+                    snap.training_status.low_aerobic_pct = low_p;
+                    snap.training_status.high_aerobic_pct = high_p;
+                    snap.training_status.anaerobic_pct = ana_p;
+                }
+            }
         }
     }
 
@@ -2900,6 +3156,10 @@ pub async fn fetch_full_telemetry(
             let max_hr = j_i32(raw.get("maxHR")).unwrap_or(0);
             let avg_pwr = j_i32(raw.get("avgPower")).unwrap_or(0);
             let elev = j_i32(raw.get("elevationGain")).unwrap_or(0);
+            let floors_act = j_i32(raw.get("floorsClimbed"))
+                .or_else(|| j_i32(raw.get("floorsAscended")))
+                .unwrap_or(0)
+                .max(0);
             let kcal = j_i32(raw.get("calories")).unwrap_or(0);
             let aer_te = (j_f64(raw.get("aerobicTrainingEffect")).unwrap_or(0.0) * 10.0).round() / 10.0;
             let anaer_te = (j_f64(raw.get("anaerobicTrainingEffect")).unwrap_or(0.0) * 10.0).round() / 10.0;
@@ -2982,6 +3242,25 @@ pub async fn fetch_full_telemetry(
                 continue;
             }
 
+            // Authentic HR Time-in-Zone directly from Garmin summary JSON (never fabricate 12/36/34/18%!)
+            let z5_s = j_f64(raw.get("hrTimeInZone_5")).unwrap_or(0.0).round().max(0.0) as i32;
+            let z4_s = j_f64(raw.get("hrTimeInZone_4")).unwrap_or(0.0).round().max(0.0) as i32;
+            let z3_s = j_f64(raw.get("hrTimeInZone_3")).unwrap_or(0.0).round().max(0.0) as i32;
+            let z2_s = j_f64(raw.get("hrTimeInZone_2")).unwrap_or(0.0).round().max(0.0) as i32;
+            let z1_s = j_f64(raw.get("hrTimeInZone_1")).unwrap_or(0.0).round().max(0.0) as i32;
+            let z_sum = z5_s + z4_s + z3_s + z2_s + z1_s;
+            let summary_hr_zones = if z_sum > 0 {
+                let d = z_sum as f64;
+                vec![
+                    HrZoneBucket { zone_label: "Z5".into(), seconds: z5_s, fraction: z5_s as f64 / d, accent: "hr".into() },
+                    HrZoneBucket { zone_label: "Z4".into(), seconds: z4_s, fraction: z4_s as f64 / d, accent: "tertiary".into() },
+                    HrZoneBucket { zone_label: "Z3".into(), seconds: z3_s, fraction: z3_s as f64 / d, accent: "secondary".into() },
+                    HrZoneBucket { zone_label: "Z2".into(), seconds: z2_s + z1_s, fraction: (z2_s + z1_s) as f64 / d, accent: "primary".into() },
+                ]
+            } else {
+                vec![]
+            };
+
             parsed_acts.push(ActivityItem {
                 id,
                 sport_type_key: sport_key,
@@ -3004,40 +3283,24 @@ pub async fn fetch_full_telemetry(
                 max_hr,
                 avg_power_w: avg_pwr,
                 elevation_gain_m: elev,
-                cadence_spm: j_i32(raw.get("averageRunningCadenceInStepsPerMinute")).unwrap_or(176),
-                gct_ms: j_i32(raw.get("avgGroundContactTime")).unwrap_or(246),
+                floors_climbed: floors_act,
+                cadence_spm: j_i32(raw.get("averageRunningCadenceInStepsPerMinute")).unwrap_or(0),
+                gct_ms: j_i32(raw.get("avgGroundContactTime")).unwrap_or(0),
                 gear_name: None,
                 weather_summary: None,
                 metrics,
-                hr_series: if avg_hr > 0 {
-                    (0..12).map(|k| (avg_hr as f64 - 14.0 + (k as f64) * 2.1).clamp(85.0, (max_hr.max(avg_hr)) as f64)).collect()
-                } else {
-                    vec![]
-                },
-                power_series: if avg_pwr > 0 {
-                    (0..12).map(|k| avg_pwr as f64 - 18.0 + (k as f64) * 2.8).collect()
-                } else {
-                    vec![]
-                },
-                pace_speed_series: if avg_speed > 0.2 {
-                    (0..12).map(|k| ((avg_speed * 3.6 + ((k as f64) * 0.5).sin() * 0.4) * 10.0).round() / 10.0).collect()
-                } else {
-                    vec![]
-                },
+                hr_series: vec![],
+                power_series: vec![],
+                pace_speed_series: vec![],
                 elevation_series: vec![],
                 cadence_series: vec![],
                 gct_series: vec![],
                 route_points: vec![],
-                hr_zones: vec![
-                    HrZoneBucket { zone_label: "Z5".into(), seconds: (dur_sec as f64 * 0.12) as i32, fraction: 0.12, accent: "hr".into() },
-                    HrZoneBucket { zone_label: "Z4".into(), seconds: (dur_sec as f64 * 0.36) as i32, fraction: 0.36, accent: "tertiary".into() },
-                    HrZoneBucket { zone_label: "Z3".into(), seconds: (dur_sec as f64 * 0.34) as i32, fraction: 0.34, accent: "secondary".into() },
-                    HrZoneBucket { zone_label: "Z2".into(), seconds: (dur_sec as f64 * 0.18) as i32, fraction: 0.18, accent: "primary".into() },
-                ],
+                hr_zones: summary_hr_zones,
                 splits: vec![],
                 total_sets: sets_cnt,
                 total_reps: reps_cnt,
-                total_volume_kg: (reps_cnt as f64) * 38.0,
+                total_volume_kg: 0.0,
                 work_duration_text: dur_text,
                 muscle_activations: activations,
                 strength_sets: vec![],
@@ -3078,18 +3341,74 @@ pub async fn fetch_full_telemetry(
         today,
     );
 
-    // Recompute 6-factor FR255 readiness from live values
+    // If Garmin trainingStatus didn't return acute/chronic load, derive honest 7d/28d load from real activities
+    if !snap.training_status.is_synced_from_device && !snap.activities.is_empty() {
+        let mut load_7d = 0.0_f64;
+        let mut load_28d = 0.0_f64;
+        for act in &snap.activities {
+            if let Ok(d) = NaiveDate::parse_from_str(&act.iso_date, "%Y-%m-%d") {
+                let age = (today - d).num_days();
+                let est = (act.duration_seconds as f64 / 60.0) * (1.2 + act.aerobic_te * 0.65 + act.anaerobic_te * 0.5);
+                if (0..=6).contains(&age) {
+                    load_7d += est;
+                }
+                if (0..=27).contains(&age) {
+                    load_28d += est;
+                }
+            }
+        }
+        let acute_i = load_7d.round() as i32;
+        let chronic_i = (load_28d / 4.0).round() as i32;
+        if acute_i > 0 || chronic_i > 0 {
+            let ratio = if chronic_i > 0 {
+                ((acute_i as f64 / chronic_i as f64) * 100.0).round() / 100.0
+            } else {
+                1.0
+            };
+            snap.training_status.seven_day_load = acute_i;
+            snap.training_status.chronic_load = chronic_i;
+            snap.training_status.acwr = ratio;
+            snap.training_status.short_status_word = if ratio > 1.35 {
+                "偏高".into()
+            } else if ratio < 0.8 {
+                "偏低".into()
+            } else {
+                "高效".into()
+            };
+            snap.training_status.status_label = "按近 28 天真实训练估算".into();
+        }
+    }
+
+    // Extract authentic multi-night sleep scores from 7-day sleep stats endpoint
+    let mut multi_night_sleep: Vec<i32> = Vec::new();
+    if let Some(arr) = sleep_7d_v.as_ref().and_then(|v| v.as_array()) {
+        for item in arr {
+            if let Some(sc) = j_i32(item.get("value"))
+                .or_else(|| j_i32(item.get("score")))
+                .or_else(|| item.pointer("/values/overall").and_then(|v| j_i32(Some(v))))
+            {
+                if sc > 0 {
+                    multi_night_sleep.push(sc);
+                }
+            }
+        }
+    }
+    if multi_night_sleep.is_empty() && snap.sleep.score > 0 {
+        multi_night_sleep.push(snap.sleep.score);
+    }
+
+    // Recompute readiness from live values (preserving native score when present, honest multi-night coverage otherwise)
     let native_readiness = readiness_v
         .as_ref()
         .and_then(|v| if v.is_array() { v.as_array()?.first() } else { Some(v) })
         .and_then(|o| j_i32(o.get("score")));
     snap.readiness = compute_readiness(
         snap.sleep.score,
-        &[snap.sleep.score],
+        &multi_night_sleep,
         snap.body_battery.current_score,
         snap.hrv.last_night_avg_ms,
-        Some(snap.hrv.baseline_low),
-        Some(snap.hrv.baseline_high),
+        if snap.hrv.baseline_low > 0 { Some(snap.hrv.baseline_low) } else { None },
+        if snap.hrv.baseline_high > 0 { Some(snap.hrv.baseline_high) } else { None },
         &snap.hrv.status_label,
         snap.training_status.acwr,
         snap.training_status.seven_day_load,
@@ -3177,6 +3496,7 @@ fn build_live_intraday_trend(metric: &str, snapshot: &TelemetrySnapshot) -> Opti
                     secondary_value: goal,
                     goal_value: goal,
                     summary_text: format!("{lbl} · {} {unit}", (v * 10.0).round() / 10.0),
+                    is_missing: false,
                 }
             })
             .collect()
@@ -3246,6 +3566,17 @@ pub async fn fetch_metric_history_live(
         if let Some(live_1d) = build_live_intraday_trend(metric, snapshot) {
             return Ok(live_1d);
         }
+        if !snapshot.is_demo_data {
+            let (unit, leg1) = match metric {
+                "heartRate" => ("bpm", "连续心率"),
+                "bodyBattery" => ("/100", "身体电量"),
+                "stress" => ("分", "实时压力"),
+                "steps" => ("步", "时段步数 (15m)"),
+                "spo2" => ("%", "连续血氧"),
+                _ => ("", "今日数据"),
+            };
+            return Ok(summarize_trend_dataset(metric, "1D", None, false, unit, leg1, None, vec![]));
+        }
         return Ok(synthesize_demo_trend(metric, range, selected_year, snapshot));
     }
 
@@ -3253,7 +3584,7 @@ pub async fn fetch_metric_history_live(
     let current_year = today.year();
     let target_year = selected_year.unwrap_or(current_year);
     let is_historical_year = range == "1Y" && selected_year.is_some() && target_year < current_year;
-    let cache_key = format!("{metric}:{range}:{target_year}:v2");
+    let cache_key = format!("{metric}:{range}:{target_year}:v3");
     if is_historical_year {
         if let Some(existing) = cache.datasets.get(&cache_key) {
             return Ok(existing.clone());
@@ -3309,13 +3640,14 @@ pub async fn fetch_metric_history_live(
                                 secondary_value: snapshot.body_composition.goal_weight_kg,
                                 goal_value: snapshot.body_composition.goal_weight_kg,
                                 summary_text: format!("{dt} · {kg:.1} kg"),
+                                is_missing: false,
                             });
                         }
                     }
                 }
                 wt_pts.sort_by(|a, b| a.id.cmp(&b.id));
                 wt_pts.dedup_by(|a, b| a.id == b.id);
-                if wt_pts.len() >= 2 {
+                if !wt_pts.is_empty() || !snapshot.is_demo_data {
                     let leg2 = if snapshot.body_composition.goal_weight_kg.is_some() {
                         Some("目标体重")
                     } else {
@@ -3380,14 +3712,17 @@ pub async fn fetch_metric_history_live(
     }
 
     let mut points = Vec::new();
+    let mut valid_count = 0usize;
     for c_date in &dates {
-        if let Some(row) = cache.daily_summaries.get(c_date) {
-            let label = if range == "1Y" {
-                c_date.get(2..7).unwrap_or(c_date).replace('-', "/")
-            } else {
-                c_date.get(5..10).unwrap_or(c_date).replace('-', "/")
-            };
-            let extracted: Option<(f64, Option<f64>, Option<f64>, &str)> = match metric {
+        let label = if range == "1Y" {
+            c_date.get(2..7).unwrap_or(c_date).replace('-', "/")
+        } else {
+            c_date.get(5..10).unwrap_or(c_date).replace('-', "/")
+        };
+        let extracted: Option<(f64, Option<f64>, Option<f64>, &str)> = cache
+            .daily_summaries
+            .get(c_date)
+            .and_then(|row| match metric {
                 "heartRate" => j_f64(row.get("restingHeartRate"))
                     .or_else(|| j_f64(row.get("minHeartRate")))
                     .filter(|&v| v > 25.0)
@@ -3414,32 +3749,64 @@ pub async fn fetch_metric_history_live(
                 "sleep" => j_f64(row.get("sleepingSeconds"))
                     .filter(|&s| s > 1800.0)
                     .map(|s| (((s / 3600.0) * 10.0).round() / 10.0, None, Some(8.0), "h")),
+                "hydration" => j_f64(row.get("consumedHydrationInML"))
+                    .filter(|&v| v >= 0.0)
+                    .map(|v| (v.round(), Some(snapshot.hydration.goal_ml as f64), Some(snapshot.hydration.goal_ml as f64), "ml")),
                 _ => None,
-            };
-            if let Some((prim, sec, goal, unit)) = extracted {
-                points.push(MetricTrendPoint {
-                    id: c_date.clone(),
-                    date_label: label,
-                    primary_value: prim,
-                    secondary_value: sec,
-                    goal_value: goal,
-                    summary_text: format!("{c_date} · {} {unit}", (prim * 10.0).round() / 10.0),
-                });
+            });
+        if let Some((prim, sec, goal, unit)) = extracted {
+            valid_count += 1;
+            points.push(MetricTrendPoint {
+                id: c_date.clone(),
+                date_label: label,
+                primary_value: prim,
+                secondary_value: sec,
+                goal_value: goal,
+                summary_text: format!("{c_date} · {} {unit}", (prim * 10.0).round() / 10.0),
+                is_missing: false,
+            });
+        } else {
+            // Preserve genuine missing-day slot so charts break honestly instead of fabricating interpolated lines!
+            points.push(MetricTrendPoint {
+                id: c_date.clone(),
+                date_label: label,
+                primary_value: 0.0,
+                secondary_value: None,
+                goal_value: None,
+                summary_text: format!("{c_date} · 未同步"),
+                is_missing: true,
+            });
+        }
+    }
+
+    // Trim leading/trailing missing slots so valid span starts cleanly, while preserving interior missing gaps!
+    if valid_count == 0 {
+        points.clear();
+    } else {
+        if let Some(first_valid) = points.iter().position(|p| !p.is_missing) {
+            if let Some(last_valid) = points.iter().rposition(|p| !p.is_missing) {
+                points = points[first_valid..=last_valid].to_vec();
             }
         }
     }
 
-    let ds = if points.len() >= 2 {
-        let (unit, leg1, leg2) = match metric {
-            "heartRate" => ("bpm", "静息心率", Some("最高心率")),
-            "calories" => ("kcal", "总千卡", Some("运动千卡")),
-            "steps" => ("步", "每日步数", Some("每日目标")),
-            "stress" => ("分", "平均压力", Some("最高压力")),
-            "bodyBattery" => ("/100", "最高电量", Some("最低电量")),
-            "spo2" => ("%", "平均血氧", Some("最低血氧")),
-            "sleep" => ("h", "睡眠时长", None),
-            _ => ("", "指标数值", None),
-        };
+    let (unit, leg1, leg2) = match metric {
+        "heartRate" => ("bpm", "静息心率", Some("日最高心率")),
+        "calories" => ("kcal", "总消耗千卡", Some("活动千卡")),
+        "steps" => ("步", "每日步数", Some("步数目标")),
+        "stress" => ("分", "平均压力", Some("最高压力")),
+        "bodyBattery" => ("/100", "最高电量", Some("最低电量")),
+        "spo2" => ("%", "平均血氧", Some("最低血氧")),
+        "sleep" => ("h", "睡眠时长", None),
+        "hydration" => ("ml", "每日饮水", Some("目标饮水")),
+        "weight" => ("kg", "体重", None),
+        "fitnessAge" => ("岁", "身体年龄", None),
+        "trainingLoad" => ("负荷", "7日训练负荷", Some("慢性基线")),
+        _ => ("", "指标数值", None),
+    };
+
+    // Never silently fall back to synthetic demo curves for authenticated live Garmin accounts!
+    let ds = if !snapshot.is_demo_data || valid_count >= 2 {
         summarize_trend_dataset(metric, range, selected_year, is_historical_year, unit, leg1, leg2, points)
     } else {
         synthesize_demo_trend(metric, range, selected_year, snapshot)
@@ -3541,5 +3908,71 @@ mod tests {
         assert_eq!((lvl, pts, floor_pts, next_pts), (3, 84, 60, 140));
 
         assert_eq!(parse_gear_list(None).len(), 0);
+    }
+
+    #[test]
+    fn test_v2_data_authenticity_invariants() {
+        // 1. Live empty snapshot must never leak fake Body Battery events or demo load (598/443)
+        let empty = crate::demo::make_empty_live_snapshot(GarminRegion::China);
+        assert!(!empty.is_demo_data);
+        assert_eq!(empty.schema_version, 7);
+        assert!(empty.body_battery.events.is_empty());
+        assert_eq!(empty.training_status.seven_day_load, 0);
+        assert!(!empty.readiness.has_score);
+        assert_eq!(empty.readiness.tier_label, "暂不评分");
+
+        // 2. Structured workouts without synced steps must NOT fabricate 10m warmup + 5m cooldown
+        let wk_json = serde_json::json!([
+            {
+                "workoutId": 88001,
+                "workoutName": "佳明教练 · 基准跑",
+                "sportType": { "sportTypeKey": "running" },
+                "estimatedDurationInSecs": 540
+            }
+        ]);
+        let workouts = parse_structured_workouts(Some(&wk_json), 72);
+        assert_eq!(workouts.len(), 1);
+        assert!(!workouts[0].steps_synced);
+        assert!(workouts[0].steps.is_empty());
+        assert!(workouts[0].summary.contains("详细步骤未同步"));
+
+        // 3. Trend summary must exclude `is_missing` points from average/high/low calculations
+        let pts = vec![
+            MetricTrendPoint {
+                id: "p1".into(),
+                date_label: "12/01".into(),
+                primary_value: 50.0,
+                secondary_value: Some(150.0),
+                goal_value: None,
+                summary_text: "50 bpm".into(),
+                is_missing: false,
+            },
+            MetricTrendPoint {
+                id: "p2".into(),
+                date_label: "12/02".into(),
+                primary_value: 0.0,
+                secondary_value: None,
+                goal_value: None,
+                summary_text: "未同步".into(),
+                is_missing: true,
+            },
+            MetricTrendPoint {
+                id: "p3".into(),
+                date_label: "12/03".into(),
+                primary_value: 54.0,
+                secondary_value: Some(160.0),
+                goal_value: None,
+                summary_text: "54 bpm".into(),
+                is_missing: false,
+            },
+        ];
+        let ds = crate::demo::summarize_trend_dataset(
+            "heartRate", "7D", None, false, "bpm", "静息心率", Some("日最高心率"), pts
+        );
+        assert_eq!(ds.valid_days, 2);
+        assert_eq!(ds.total_days, 3);
+        assert_eq!(ds.average_value, "52 bpm");
+        assert_eq!(ds.low_value, "50 bpm");
+        assert_eq!(ds.high_value, "54 bpm");
     }
 }

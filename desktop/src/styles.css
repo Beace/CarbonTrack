@@ -2,30 +2,30 @@
 
 :root,
 [data-theme="dark"] {
-  --bg-canvas: #0e0e11;
-  --bg-sidebar: #131317;
-  --bg-subpanel: #111116;
-  --surface: #1b1b21;
-  --surface-grad-top: #212128;
-  --surface-grad-bot: #17171c;
-  --surface-hi: #26262f;
-  --surface-highest: #33333e;
-  --outline: #32323c;
-  --outline-hover: #4a4a58;
-  --outline-soft: rgba(255, 255, 255, 0.075);
-  --text-main: #e6e3e9;
-  --text-sub: #a2a0aa;
-  --text-muted: #767480;
+  --bg-canvas: #0d0e12;
+  --bg-sidebar: #111217;
+  --bg-subpanel: #13151b;
+  --surface: #16181f;
+  --surface-grad-top: #1a1c24;
+  --surface-grad-bot: #15171d;
+  --surface-hi: #1f222b;
+  --surface-highest: #2a2e39;
+  --outline: rgba(255, 255, 255, 0.082);
+  --outline-hover: rgba(255, 255, 255, 0.165);
+  --outline-soft: rgba(255, 255, 255, 0.055);
+  --text-main: #f3f4f8;
+  --text-sub: #989daa;
+  --text-muted: #666b78;
   --primary: #ff5541;
   --primary-container: #cc0000;
-  --on-primary: #0e0e11;
-  --secondary: #4edea3;
-  --tertiary: #ffb95f;
-  --hr: #ff8a78;
-  --sleep: #bdc2ff;
-  --weave-line: rgba(255, 255, 255, 0.026);
-  --card-shadow: 0 10px 28px rgba(0, 0, 0, 0.26);
-  --card-hover-shadow: 0 16px 36px rgba(0, 0, 0, 0.38);
+  --on-primary: #0d0e12;
+  --secondary: #3dd69c;
+  --tertiary: #e0a150;
+  --hr: #ff6e5a;
+  --sleep: #3dd69c;
+  --weave-line: rgba(255, 255, 255, 0.02);
+  --card-shadow: 0 8px 24px rgba(0, 0, 0, 0.24);
+  --card-hover-shadow: 0 14px 32px rgba(0, 0, 0, 0.36);
 
   /* Apple NSVisualEffectView / UltraThinMaterial Translucent Frosted Glass */
   --modal-scrim-bg: rgba(14, 16, 24, 0.24);
@@ -277,11 +277,10 @@ body,
   pointer-events: none;
 }
 
-/* Instant pointer-down tactile feedback (`apple-design` §1) */
+/* Instant pointer-down tactile feedback (`apple-design` §1) — omit `background-color` transition to prevent WKWebView CSS-var theme repaint stall */
 .carbon-press {
   transition:
     transform 130ms var(--ease-out),
-    background-color 150ms ease,
     border-color 150ms ease,
     opacity 150ms ease;
 }

@@ -211,23 +211,34 @@ export function AnatomicalMuscleHeatmapCard({
   activations,
   totalVolumeKg,
   lang,
+  focusedGroup,
+  onFocusGroupChange,
 }: {
   activations: MuscleActivation[];
   totalVolumeKg: number;
   lang: ResolvedLanguage;
+  focusedGroup?: string | null;
+  onFocusGroupChange?: (g: string | null) => void;
 }) {
-  const [focused, setFocused] = useState<string | null>(null);
+  const [internalFocused, setInternalFocused] = useState<string | null>(null);
+  const focused = focusedGroup !== undefined ? focusedGroup : internalFocused;
+  const setFocused = (next: string | null | ((prev: string | null) => string | null)) => {
+    const resolved = typeof next === "function" ? next(focused) : next;
+    if (onFocusGroupChange) onFocusGroupChange(resolved);
+    else setInternalFocused(resolved);
+  };
   const focusedItem = focused ? activations.find((a) => a.group === focused) : null;
 
   return (
-    <div className="carbon-card top-accent-red p-5 flex flex-col justify-between gap-3 h-full min-h-0 overflow-hidden">
+    <div className="carbon-card p-4 flex flex-col justify-between gap-2.5 h-full min-h-0 overflow-hidden">
       <div className="flex items-center justify-between gap-2 shrink-0">
-        <div className="font-semibold text-sm flex items-center gap-2">
-          <span style={{ color: "var(--primary)" }}>💪</span>
-          <span>{tr(lang, "全身目标肌群解剖热力图", "Target Anatomical Muscle Map")}</span>
+        <div className="font-semibold text-[13.5px] flex items-center gap-2">
+          <span>{tr(lang, "目标肌群负荷", "Target Muscle Load")}</span>
         </div>
-        <span className="mono text-xs font-semibold" style={{ color: "var(--secondary)" }}>
-          {tr(lang, `总容量 ${Math.round(totalVolumeKg).toLocaleString()} kg`, `Vol ${Math.round(totalVolumeKg).toLocaleString()} kg`)}
+        <span className="mono text-[11px] font-medium" style={{ color: "var(--text-sub)" }}>
+          {focused
+            ? `${tr(lang, "已筛选", "Filtered")}: ${muscleGroupLabel(focused, lang)}`
+            : tr(lang, `总容量 ${Math.round(totalVolumeKg).toLocaleString()} kg`, `Vol ${Math.round(totalVolumeKg).toLocaleString()} kg`)}
         </span>
       </div>
 
@@ -283,21 +294,21 @@ export function AnatomicalMuscleHeatmapCard({
       </div>
 
       <div className="space-y-2 shrink-0">
-        <div className="flex items-center gap-4 text-[11px]" style={{ color: "var(--text-sub)" }}>
-          <span className="flex items-center gap-1.5">
-            <span className="w-2.5 h-2.5 rounded-xs inline-block" style={{ background: "var(--primary)" }} />
-            {tr(lang, "主发力肌群", "Primary")}
+        <div className="flex items-center gap-3 text-[10.5px] whitespace-nowrap" style={{ color: "var(--text-sub)" }}>
+          <span className="flex items-center gap-1 shrink-0">
+            <span className="w-2 h-2 rounded-xs inline-block" style={{ background: "var(--primary)" }} />
+            {tr(lang, "主发力", "Primary")}
           </span>
-          <span className="flex items-center gap-1.5">
-            <span className="w-2.5 h-2.5 rounded-xs inline-block" style={{ background: "var(--tertiary)" }} />
-            {tr(lang, "协同辅助肌群", "Secondary")}
+          <span className="flex items-center gap-1 shrink-0">
+            <span className="w-2 h-2 rounded-xs inline-block" style={{ background: "var(--tertiary)" }} />
+            {tr(lang, "协同肌", "Secondary")}
           </span>
-          <span className="flex items-center gap-1.5">
-            <span className="w-2.5 h-2.5 rounded-xs inline-block bg-[#2B2D37]" />
+          <span className="flex items-center gap-1 shrink-0">
+            <span className="w-2 h-2 rounded-xs inline-block bg-[#2B2D37]" />
             {tr(lang, "未刺激", "Inactive")}
           </span>
-          <span className="ml-auto mono text-[10px] opacity-80">
-            {tr(lang, "点击肌群可定位", "Click muscle to inspect")}
+          <span className="ml-auto mono text-[10px] opacity-75 truncate">
+            {tr(lang, "点击肌群定位", "Click muscle")}
           </span>
         </div>
 

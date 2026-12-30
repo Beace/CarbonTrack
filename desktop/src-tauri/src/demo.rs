@@ -135,8 +135,77 @@ pub fn compute_readiness(
         ),
     };
 
+    if native_score.is_none() && sleep_score <= 0 && hrv_last_night_ms <= 0 {
+        return ReadinessTelemetry {
+            score: 0,
+            has_score: false,
+            source_label: "缺少数据".into(),
+            sleep_history_nights: valid_hist.len() as i32,
+            tier_label: "暂不评分".into(),
+            headline_advice: "昨晚睡眠与夜间 HRV 尚未同步，暂不给出准备度评分；其余已同步生理指标可正常查看。".into(),
+            is_synthesized_for_fr255: true,
+            factors: vec![
+                ReadinessFactor {
+                    id: "sleep".into(),
+                    label: "昨晚睡眠".into(),
+                    value_text: "--".into(),
+                    status_text: "未同步".into(),
+                    score: 0,
+                },
+                ReadinessFactor {
+                    id: "hrv".into(),
+                    label: "夜间 HRV".into(),
+                    value_text: "-- ms".into(),
+                    status_text: "未同步".into(),
+                    score: 0,
+                },
+                ReadinessFactor {
+                    id: "bb".into(),
+                    label: "电量与恢复".into(),
+                    value_text: if body_battery_score > 0 { format!("{body_battery_score}/100") } else { "--".into() },
+                    status_text: if body_battery_score > 0 { recovery_status.into() } else { "未同步".into() },
+                    score: if body_battery_score > 0 { recovery_norm } else { 0 },
+                },
+                ReadinessFactor {
+                    id: "acwr".into(),
+                    label: "急慢性负荷".into(),
+                    value_text: if seven_day_load > 0 { format!("{acwr:.2}") } else { "--".into() },
+                    status_text: if seven_day_load > 0 { acwr_status.into() } else { "未同步".into() },
+                    score: if seven_day_load > 0 { acwr_norm } else { 0 },
+                },
+                ReadinessFactor {
+                    id: "hist".into(),
+                    label: "睡眠历史".into(),
+                    value_text: if !valid_hist.is_empty() { format!("{sleep_hist_norm} 分") } else { "--".into() },
+                    status_text: if !valid_hist.is_empty() { format!("近{}晚", valid_hist.len()) } else { "未同步".into() },
+                    score: if !valid_hist.is_empty() { sleep_hist_norm } else { 0 },
+                },
+                ReadinessFactor {
+                    id: "stress".into(),
+                    label: "日间压力".into(),
+                    value_text: if average_stress > 0 { format!("{average_stress}") } else { "--".into() },
+                    status_text: if average_stress > 0 { stress_status.into() } else { "未同步".into() },
+                    score: if average_stress > 0 { stress_norm } else { 0 },
+                },
+            ],
+        };
+    }
+
+    let source_label = if native_score.is_some() {
+        "设备同步".to_string()
+    } else if valid_hist.len() >= 2 {
+        format!("本地估算 · 覆盖近 {} 晚", valid_hist.len())
+    } else if sleep_score > 0 || hrv_last_night_ms > 0 {
+        "本地估算 · 当晚样本".to_string()
+    } else {
+        "本地估算".to_string()
+    };
+
     ReadinessTelemetry {
         score: final_score,
+        has_score: true,
+        source_label,
+        sleep_history_nights: valid_hist.len() as i32,
         tier_label: tier_label.to_string(),
         headline_advice: headline_advice.to_string(),
         is_synthesized_for_fr255: native_score.is_none(),
@@ -149,8 +218,8 @@ pub fn compute_readiness(
                 } else {
                     "--".into()
                 },
-                status_text: sleep_status.into(),
-                score: sleep_norm,
+                status_text: if sleep_score > 0 { sleep_status.into() } else { "未同步".into() },
+                score: if sleep_score > 0 { sleep_norm } else { 0 },
             },
             ReadinessFactor {
                 id: "hrv".into(),
@@ -160,36 +229,36 @@ pub fn compute_readiness(
                 } else {
                     "-- ms".into()
                 },
-                status_text: hrv_status_label.into(),
-                score: hrv_norm,
+                status_text: if hrv_last_night_ms > 0 { hrv_status_label.into() } else { "未同步".into() },
+                score: if hrv_last_night_ms > 0 { hrv_norm } else { 0 },
             },
             ReadinessFactor {
                 id: "bb".into(),
                 label: "电量与恢复".into(),
-                value_text: format!("{body_battery_score}/100"),
-                status_text: recovery_status.into(),
-                score: recovery_norm,
+                value_text: if body_battery_score > 0 { format!("{body_battery_score}/100") } else { "--".into() },
+                status_text: if body_battery_score > 0 { recovery_status.into() } else { "未同步".into() },
+                score: if body_battery_score > 0 { recovery_norm } else { 0 },
             },
             ReadinessFactor {
                 id: "acwr".into(),
                 label: "急慢性负荷".into(),
-                value_text: format!("{acwr:.2}"),
-                status_text: acwr_status.into(),
-                score: acwr_norm,
+                value_text: if seven_day_load > 0 { format!("{acwr:.2}") } else { "--".into() },
+                status_text: if seven_day_load > 0 { acwr_status.into() } else { "未同步".into() },
+                score: if seven_day_load > 0 { acwr_norm } else { 0 },
             },
             ReadinessFactor {
                 id: "hist".into(),
                 label: "睡眠历史".into(),
-                value_text: format!("{sleep_hist_norm} 分"),
-                status_text: sleep_hist_status.into(),
-                score: sleep_hist_norm,
+                value_text: if !valid_hist.is_empty() { format!("{sleep_hist_norm} 分") } else { "--".into() },
+                status_text: if valid_hist.len() >= 2 { format!("近{}晚", valid_hist.len()) } else if !valid_hist.is_empty() { sleep_hist_status.into() } else { "未同步".into() },
+                score: if !valid_hist.is_empty() { sleep_hist_norm } else { 0 },
             },
             ReadinessFactor {
                 id: "stress".into(),
                 label: "日间压力".into(),
-                value_text: format!("{average_stress}"),
-                status_text: stress_status.into(),
-                score: stress_norm,
+                value_text: if average_stress > 0 { format!("{average_stress}") } else { "--".into() },
+                status_text: if average_stress > 0 { stress_status.into() } else { "未同步".into() },
+                score: if average_stress > 0 { stress_norm } else { 0 },
             },
         ],
     }
@@ -450,6 +519,7 @@ pub fn make_demo_snapshot() -> TelemetrySnapshot {
             max_hr: 152,
             avg_power_w: 0,
             elevation_gain_m: 0,
+            floors_climbed: 0,
             cadence_spm: 0,
             gct_ms: 0,
             gear_name: None,
@@ -503,6 +573,7 @@ pub fn make_demo_snapshot() -> TelemetrySnapshot {
             max_hr: 189,
             avg_power_w: 353,
             elevation_gain_m: 0,
+            floors_climbed: 0,
             cadence_spm: 178,
             gct_ms: 244,
             gear_name: Some("ASICS Novablast 4 · 312 km".into()),
@@ -562,6 +633,7 @@ pub fn make_demo_snapshot() -> TelemetrySnapshot {
             max_hr: 172,
             avg_power_w: 268,
             elevation_gain_m: 68,
+            floors_climbed: 0,
             cadence_spm: 180,
             gct_ms: 242,
             gear_name: Some("ASICS Novablast 4 · 312 km".into()),
@@ -695,6 +767,7 @@ pub fn make_demo_snapshot() -> TelemetrySnapshot {
             low_aerobic_pct: 34,
             high_aerobic_pct: 52,
             anaerobic_pct: 14,
+            is_synced_from_device: true,
         },
         heart_rate: HeartRateTelemetry {
             current_bpm: 64,
@@ -876,6 +949,7 @@ pub fn make_demo_snapshot() -> TelemetrySnapshot {
                 load_estimate: 118,
                 summary: "匹配今日准备度 85 分（巅峰就绪），提升乳酸阈值配速与跑姿经济性".into(),
                 recommended_for_readiness: true,
+                steps_synced: true,
                 steps: vec![
                     WorkoutStepItem { id: "st1".into(), phase: "warmup".into(), title: "慢跑热身与动态激活".into(), duration_or_dist: "12:00".into(), target_text: "心率 Z2 (132–148 bpm)".into() },
                     WorkoutStepItem { id: "st2".into(), phase: "interval".into(), title: "4 × 1600m 乳酸阈值巡航".into(), duration_or_dist: "4 × 1.6 km".into(), target_text: "配速 4'25\"–4'32\"/km · 166–173 bpm".into() },
@@ -891,6 +965,7 @@ pub fn make_demo_snapshot() -> TelemetrySnapshot {
                 load_estimate: 84,
                 summary: "稳态 Z2 有氧区间心率漂移控制 (<5%)，巩固毛细血管密度".into(),
                 recommended_for_readiness: false,
+                steps_synced: true,
                 steps: vec![
                     WorkoutStepItem { id: "z1".into(), phase: "warmup".into(), title: "渐进提速热身".into(), duration_or_dist: "10:00".into(), target_text: "125–138 bpm".into() },
                     WorkoutStepItem { id: "z2".into(), phase: "interval".into(), title: "稳态有氧巡航".into(), duration_or_dist: "42:00".into(), target_text: "配速 5'15\"–5'28\"/km · 142–154 bpm".into() },
@@ -905,6 +980,7 @@ pub fn make_demo_snapshot() -> TelemetrySnapshot {
                 load_estimate: 68,
                 summary: "卧推 + 引体 + 肩推三大复合动作渐进超负荷".into(),
                 recommended_for_readiness: false,
+                steps_synced: true,
                 steps: vec![
                     WorkoutStepItem { id: "p1".into(), phase: "warmup".into(), title: "肩袖弹力带激活 + 空杆热身".into(), duration_or_dist: "08:00".into(), target_text: "RPE 4".into() },
                     WorkoutStepItem { id: "p2".into(), phase: "interval".into(), title: "杠铃卧推 & 负重引体超级组".into(), duration_or_dist: "5 组 × 6–8 次".into(), target_text: "77.5–82.5 kg · 组休 90s".into() },
@@ -995,6 +1071,7 @@ pub fn synthesize_demo_trend(
                 secondary_value: None,
                 goal_value: None,
                 summary_text: format!("{label} · {rounded} {unit}"),
+                is_missing: false,
             });
         } else {
             let dt = end_date - Duration::days(((count - 1 - i) as i64) * step_days.max(1));
@@ -1036,11 +1113,179 @@ pub fn synthesize_demo_trend(
                 secondary_value: sec,
                 goal_value: goal,
                 summary_text: format!("{} · {rounded} {unit}", dt.format("%Y-%m-%d")),
+                is_missing: false,
             });
         }
     }
 
-    summarize_trend_dataset(metric, range, selected_year, is_historical_year, unit, primary_legend, secondary_legend, points)
+    let mut ds = summarize_trend_dataset(metric, range, selected_year, is_historical_year, unit, primary_legend, secondary_legend, points);
+    ds.is_demo_fallback = true;
+    ds
+}
+
+/// Clean zero-demo baseline snapshot for authenticated live Garmin accounts.
+/// Guarantees zero demo numbers, fake Body Battery events, or synthetic training loads bleed into live syncs.
+pub fn make_empty_live_snapshot(region: GarminRegion) -> TelemetrySnapshot {
+    let now = Local::now();
+    let today = now.date_naive();
+    let weekday_zh = match today.weekday() {
+        chrono::Weekday::Mon => "周一",
+        chrono::Weekday::Tue => "周二",
+        chrono::Weekday::Wed => "周三",
+        chrono::Weekday::Thu => "周四",
+        chrono::Weekday::Fri => "周五",
+        chrono::Weekday::Sat => "周六",
+        chrono::Weekday::Sun => "周日",
+    };
+    TelemetrySnapshot {
+        schema_version: 7,
+        is_demo_data: false,
+        is_connected: true,
+        region,
+        last_updated_iso: now.to_rfc3339(),
+        user_initial: "G".into(),
+        user_full_name: "Garmin Athlete".into(),
+        user_display_name: None,
+        user_avatar_url: None,
+        user_level: 1,
+        user_points: 0,
+        user_current_tier_min_points: 0,
+        user_next_level_points: 20,
+        device_short_label: "Garmin".into(),
+        device_model_code: "Garmin".into(),
+        date_header_text: format!("{}月{}日 {}", today.month(), today.day(), weekday_zh),
+        short_date_text: format!("{}月{}日", today.month(), today.day()),
+        watch_last_sync_time_text: None,
+        readiness: compute_readiness(0, &[], 0, 0, None, None, "未同步", 0.0, 0, 0, None),
+        body_battery: BodyBatteryTelemetry {
+            current_score: 0,
+            highest_score: 0,
+            lowest_score: 0,
+            status_label: "未同步".into(),
+            sleep_charge: 0,
+            activity_drain: 0,
+            series: vec![],
+            events: vec![],
+        },
+        training_status: TrainingLoadTelemetry {
+            short_status_word: "未同步".into(),
+            status_label: "等待训练负荷同步".into(),
+            acwr: 0.0,
+            seven_day_load: 0,
+            chronic_load: 0,
+            low_aerobic_pct: 0,
+            high_aerobic_pct: 0,
+            anaerobic_pct: 0,
+            is_synced_from_device: false,
+        },
+        heart_rate: HeartRateTelemetry {
+            current_bpm: 0,
+            resting_bpm: 0,
+            seven_day_resting_avg_bpm: 0,
+            peak_bpm: 0,
+            min_bpm: 0,
+            sample_count: 0,
+            latest_sample_time_text: None,
+            series: vec![],
+            last_four_hours_series: vec![],
+            x_axis_labels: vec![],
+        },
+        calories: CaloriesTelemetry {
+            total_kcal: 0,
+            active_kcal: 0,
+            bmr_kcal: 0,
+        },
+        stress: StressTelemetry {
+            average_score: 0,
+            max_score: 0,
+            rest_duration_text: "--".into(),
+            low_duration_text: "--".into(),
+            medium_duration_text: "--".into(),
+            high_duration_text: "--".into(),
+            rest_fraction: 0.0,
+            low_fraction: 0.0,
+            medium_high_fraction: 0.0,
+            stress_series: vec![],
+        },
+        sleep: SleepTelemetry {
+            score: 0,
+            total_duration_text: "--".into(),
+            deep_duration_text: "--".into(),
+            light_duration_text: "--".into(),
+            rem_duration_text: "--".into(),
+            bedtime_text: "--".into(),
+            wake_time_text: "--".into(),
+            recommended_duration_text: "--".into(),
+            stages: vec![],
+        },
+        hrv: HrvTelemetry {
+            last_night_avg_ms: 0,
+            status_label: "未同步".into(),
+            baseline_low: 0,
+            baseline_high: 0,
+            baseline_text: "基线未同步".into(),
+            series: vec![],
+            daily_points: vec![],
+        },
+        steps: StepsTelemetry {
+            total_steps: 0,
+            daily_goal: 7500,
+            distance_km: 0.0,
+            floors_climbed: 0,
+            intensity_minutes: 0,
+            hourly_bars: vec![],
+            recent_week_days: vec![],
+        },
+        body_composition: BodyCompositionTelemetry {
+            weight_kg: 0.0,
+            goal_weight_kg: None,
+            delta_kg: 0.0,
+            bmi: 0.0,
+            updated_date_text: "尚未记录".into(),
+        },
+        fitness_age: FitnessAgeTelemetry {
+            fitness_age: 0.0,
+            chronological_age: 0,
+            achievable_age: 0.0,
+            rhr: 0,
+            vigorous_minutes_avg: 0,
+            updated_date_text: "尚未同步".into(),
+        },
+        spo2_respiration: Spo2RespirationTelemetry {
+            average_spo2: 0,
+            lowest_spo2: 0,
+            sleep_spo2: 0,
+            waking_respiration: 0.0,
+            sleep_respiration: 0.0,
+            spo2_series: vec![],
+            respiration_series: vec![],
+        },
+        hydration: HydrationTelemetry {
+            intake_ml: 0,
+            goal_ml: 2500,
+            sweat_loss_ml: 0,
+        },
+        performance: PerformanceTelemetry {
+            vo2_max: 0.0,
+            lt_pace_text: "--".into(),
+            lt_heart_rate_text: "--".into(),
+            five_k_time: "--".into(),
+            five_k_pace: "--".into(),
+            ten_k_time: "--".into(),
+            ten_k_pace: "--".into(),
+            half_time: "--".into(),
+            half_pace: "--".into(),
+            full_time: "--".into(),
+            full_pace: "--".into(),
+        },
+        weekly_volumes: vec![],
+        activities: vec![],
+        personal_records: vec![],
+        earned_badges: vec![],
+        gear_items: vec![],
+        structured_workouts: vec![],
+        calendar_entries: vec![],
+    }
 }
 
 pub fn summarize_trend_dataset(
@@ -1053,7 +1298,13 @@ pub fn summarize_trend_dataset(
     secondary_legend: Option<&str>,
     points: Vec<MetricTrendPoint>,
 ) -> MetricTrendDataset {
-    let vals: Vec<f64> = points.iter().map(|p| p.primary_value).collect();
+    let vals: Vec<f64> = points
+        .iter()
+        .filter(|p| !p.is_missing && p.primary_value.is_finite())
+        .map(|p| p.primary_value)
+        .collect();
+    let total_days = points.len() as i32;
+    let valid_days = vals.len() as i32;
     let avg = if vals.is_empty() {
         0.0
     } else {
@@ -1065,13 +1316,34 @@ pub fn summarize_trend_dataset(
     } else {
         vals.iter().copied().fold(f64::INFINITY, f64::min)
     };
-    let is_decimal = metric == "weight" || metric == "fitnessAge";
+    let is_decimal = metric == "weight" || metric == "fitnessAge" || metric == "sleep";
     let fmt = |v: f64| -> String {
+        if vals.is_empty() {
+            return "--".into();
+        }
         if is_decimal {
             format!("{v:.1} {unit}")
         } else {
             format!("{} {unit}", v.round() as i64)
         }
+    };
+
+    let (avg_lbl, hi_lbl, lo_lbl) = match (metric, range == "1D") {
+        ("heartRate", false) => ("静息心率均值", "静息心率最高", "静息心率最低"),
+        ("heartRate", true) => ("今日心率均值", "今日最高心率", "今日最低心率"),
+        ("bodyBattery", _) => ("电量均值", "区间最高电量", "区间最低电量"),
+        ("stress", _) => ("平均压力", "压力最高值", "压力最低值"),
+        ("steps", _) => ("日均步数", "单日最高步数", "单日最低步数"),
+        ("sleep", _) => ("平均睡眠", "最长睡眠", "最短睡眠"),
+        _ => ("周期均值", "区间最高", "区间最低"),
+    };
+
+    let extra_val = if range == "1D" {
+        format!("{valid_days} 采样点")
+    } else if total_days > 0 && valid_days < total_days {
+        format!("{valid_days} / {total_days} 天")
+    } else {
+        format!("{valid_days} 天")
     };
 
     MetricTrendDataset {
@@ -1082,14 +1354,17 @@ pub fn summarize_trend_dataset(
         primary_legend: primary_legend.to_string(),
         secondary_legend: secondary_legend.map(|s| s.to_string()),
         unit: unit.to_string(),
-        average_label: "周期均值".into(),
+        average_label: avg_lbl.into(),
         average_value: fmt(avg),
-        high_label: "区间峰值".into(),
+        high_label: hi_lbl.into(),
         high_value: fmt(hi),
-        low_label: "区间最低".into(),
+        low_label: lo_lbl.into(),
         low_value: fmt(lo),
-        extra_label: "有效采样".into(),
-        extra_value: format!("{} 点", points.len()),
+        extra_label: if range == "1D" { "有效采样".into() } else { "有效覆盖".into() },
+        extra_value: extra_val,
+        valid_days,
+        total_days,
+        is_demo_fallback: false,
         points,
     }
 }

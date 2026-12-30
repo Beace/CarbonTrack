@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { Globe, KeyRound, LogOut, Maximize, Minimize, Palette, ShieldCheck, Sliders, Ticket, UserCheck, X } from "lucide-react";
 import { LayoutGroup, motion } from "motion/react";
 import { getCurrentWindow } from "@tauri-apps/api/window";
@@ -57,11 +57,20 @@ export function LandscapeChartCockpitModal({
   reducedMotion?: boolean;
   onClose: () => void;
 }) {
-  const [range, setRange] = useState<MetricTimeRange>("7D");
-  const [selectedYear, setSelectedYear] = useState<number | null>(null);
-  const [dataset, setDataset] = useState<MetricTrendDataset | null>(null);
+  const [range, setRange] = useState<MetricTimeRange>(spec.initialRange ?? "7D");
+  const [selectedYear, setSelectedYear] = useState<number | null>(spec.initialYear ?? null);
+  const [dataset, setDataset] = useState<MetricTrendDataset | null>(spec.initialDataset ?? null);
+  const [lockedIndex, setLockedIndex] = useState<number | null>(spec.initialLockedIndex ?? null);
+  const [showSecondaryHr, setShowSecondaryHr] = useState<boolean>(false);
   const [loading, setLoading] = useState(false);
   const [isNativeFullscreen, setIsNativeFullscreen] = useState(false);
+  const reqIdRef = useRef(0);
+  const consumedInitialRef = useRef(false);
+
+  const handleLockedChange = (next: number | null) => {
+    setLockedIndex(next);
+    spec.onSyncLockedIndex?.(next);
+  };
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -73,18 +82,31 @@ export function LandscapeChartCockpitModal({
 
   useEffect(() => {
     if (!spec.metricKind) return;
-    let cancelled = false;
+    // Skip redundant initial fetch when inheriting an already-loaded dataset for the same range/year
+    if (
+      !consumedInitialRef.current &&
+      spec.initialDataset &&
+      spec.initialRange === range &&
+      (spec.initialYear ?? null) === (range === "1Y" ? selectedYear : null)
+    ) {
+      consumedInitialRef.current = true;
+      setDataset(spec.initialDataset);
+      return;
+    }
+    consumedInitialRef.current = true;
+    const reqId = ++reqIdRef.current;
     setLoading(true);
     getMetricTrend(spec.metricKind, range, range === "1Y" ? selectedYear : null)
       .then((ds) => {
-        if (!cancelled) setDataset(ds);
+        if (reqId === reqIdRef.current) {
+          setDataset(ds);
+          setLockedIndex(null);
+          spec.onSyncLockedIndex?.(null);
+        }
       })
       .finally(() => {
-        if (!cancelled) setLoading(false);
+        if (reqId === reqIdRef.current) setLoading(false);
       });
-    return () => {
-      cancelled = true;
-    };
   }, [spec.metricKind, range, selectedYear]);
 
   const toggleWindowFullscreen = async () => {
@@ -95,25 +117,41 @@ export function LandscapeChartCockpitModal({
     setIsNativeFullscreen(!cur);
   };
 
+  const isHeartRateMultiDay = spec.metricKind === "heartRate" && range !== "1D";
   const series = spec.customSeries
     ? spec.customSeries.primary
     : dataset?.points.map((p) => p.primaryValue) ?? [];
+  const missingMask = spec.customSeries
+    ? undefined
+    : dataset?.points.map((p) => Boolean(p.isMissing));
+  const hasDatasetSecondary = Boolean(dataset?.points.some((p) => p.secondaryValue != null && !p.isMissing));
   const secSeries = spec.customSeries
     ? spec.customSeries.secondary
-    : dataset?.points.some((p) => p.secondaryValue != null)
-    ? dataset.points.map((p) => p.secondaryValue ?? p.primaryValue)
+    : hasDatasetSecondary && (!isHeartRateMultiDay || showSecondaryHr)
+    ? dataset!.points.map((p) => p.secondaryValue ?? p.primaryValue)
     : undefined;
   const labels = spec.customSeries
     ? spec.customSeries.labels
     : dataset?.points.map((p) => p.dateLabel) ?? [];
+
+  const validDays = dataset?.validDays ?? dataset?.points.filter((p) => !p.isMissing).length ?? 0;
+  const totalDays = dataset?.totalDays ?? dataset?.points.length ?? 0;
+  const lockedPoint =
+    !spec.customSeries &&
+    dataset &&
+    lockedIndex !== null &&
+    dataset.points[lockedIndex] &&
+    !dataset.points[lockedIndex].isMissing
+      ? dataset.points[lockedIndex]
+      : null;
 
   const skipInitial = typeof document !== "undefined" && document.hidden;
 
   return (
     <motion.div
       initial={skipInitial ? false : { opacity: 0 }}
-      animate={{ opacity: 1, transition: { duration: 0.18 } }}
-      exit={{ opacity: 0, transition: { duration: 0.14 } }}
+      animate={{ opacity: 1, transition: { duration: skipInitial ? 0 : 0.18 } }}
+      exit={skipInitial ? undefined : { opacity: 0, transition: { duration: 0.14 } }}
       className="fixed inset-0 z-50 apple-modal-scrim flex items-center justify-center p-7"
       onClick={onClose}
     >
@@ -126,36 +164,86 @@ export function LandscapeChartCockpitModal({
             : { opacity: 0, scale: 0.965, y: 8 }
         }
         animate={
-          reducedMotion
+          skipInitial
+            ? { opacity: 1, transition: { duration: 0 } }
+            : reducedMotion
             ? { opacity: 1, transition: { duration: 0.16 } }
             : { opacity: 1, scale: 1, y: 0, transition: MODAL_SPRING }
         }
         exit={
-          reducedMotion
+          skipInitial
+            ? undefined
+            : reducedMotion
             ? { opacity: 0, transition: { duration: 0.12 } }
             : { opacity: 0, scale: 0.975, y: 5, transition: MODAL_EXIT }
         }
         className="carbon-card carbon-modal-panel apple-glass-modal top-accent-red carbon-weave w-[1180px] max-w-full p-5 flex flex-col gap-4"
         onClick={(e) => e.stopPropagation()}
       >
-        <div className="flex items-center justify-between gap-4">
+        <div className="flex items-center justify-between gap-4 flex-wrap">
           <div>
-            <div className="flex items-center gap-2.5">
+            <div className="flex items-center gap-2.5 flex-wrap">
               <h2 className="text-[16.5px] font-semibold">
                 {spec.metricKind ? metricTitle(spec.metricKind, lang) : spec.title}
               </h2>
+              {spec.initialRange && range === spec.initialRange && (
+                <span
+                  className="px-2 py-0.5 rounded-full text-[10.5px] mono border"
+                  style={{
+                    background: "rgba(61,214,156,0.12)",
+                    borderColor: "rgba(61,214,156,0.32)",
+                    color: "var(--secondary)",
+                  }}
+                >
+                  {tr(lang, `已继承底图周期 ${range}`, `Inherited ${range}`)}
+                </span>
+              )}
+              {dataset && !spec.customSeries && totalDays > 0 && (
+                <span className="text-[11px] mono" style={{ color: "var(--text-muted)" }}>
+                  {tr(
+                    lang,
+                    `有效记录 ${validDays} / ${totalDays} 天${validDays < totalDays ? "（未佩戴日期已断线）" : ""}`,
+                    `${validDays} / ${totalDays} valid days`
+                  )}
+                </span>
+              )}
               {dataset?.isHistoricalYear && (
-                <span className="px-2.5 py-0.5 rounded-full text-[11px] mono bg-[#4EDEA3]/15 text-[#4EDEA3] border border-[#4EDEA3]/30">
+                <span className="px-2.5 py-0.5 rounded-full text-[11px] mono bg-[#3DD69C]/15 text-[#3DD69C] border border-[#3DD69C]/30">
                   {tr(lang, "年度本地归档 · 0ms", "Cached Archive · 0ms")}
                 </span>
               )}
             </div>
             <p className="text-[11.5px] mt-0.5" style={{ color: "var(--text-sub)" }}>
-              {spec.subtitle}
+              {isHeartRateMultiDay
+                ? tr(
+                    lang,
+                    "默认单轴静息心率（避免与运动最高心率混合压缩纵轴），可按需开启对照",
+                    "Single-axis resting HR by default · Toggle daily peak HR overlay as needed"
+                  )
+                : spec.subtitle}
             </p>
           </div>
 
           <div className="flex items-center gap-2">
+            {isHeartRateMultiDay && hasDatasetSecondary && (
+              <button
+                type="button"
+                onClick={() => setShowSecondaryHr((v) => !v)}
+                className="px-2.5 py-1.5 rounded-xl border text-[11px] font-medium cursor-pointer carbon-press"
+                style={{
+                  background: showSecondaryHr ? "rgba(61,214,156,0.14)" : "var(--bg-subpanel)",
+                  borderColor: showSecondaryHr ? "rgba(61,214,156,0.4)" : "var(--outline)",
+                  color: showSecondaryHr ? "var(--secondary)" : "var(--text-sub)",
+                }}
+              >
+                {tr(
+                  lang,
+                  `对照日最高心率：${showSecondaryHr ? "开" : "关"}`,
+                  `Peak HR Overlay: ${showSecondaryHr ? "On" : "Off"}`
+                )}
+              </button>
+            )}
+
             {spec.metricKind && (
               <div
                 className="flex items-center gap-1 p-1 rounded-xl border"
@@ -197,11 +285,18 @@ export function LandscapeChartCockpitModal({
                 onClick={toggleWindowFullscreen}
                 className="expand-icon-btn !w-9 !h-9"
                 title={tr(lang, "切换原生全屏", "Toggle Fullscreen")}
+                aria-label={tr(lang, "切换原生全屏", "Toggle Fullscreen")}
               >
                 {isNativeFullscreen ? <Minimize className="w-4 h-4" /> : <Maximize className="w-4 h-4" />}
               </button>
             )}
-            <button type="button" onClick={onClose} className="expand-icon-btn !w-9 !h-9">
+            <button
+              type="button"
+              onClick={onClose}
+              title={tr(lang, "关闭弹窗 (Esc)", "Close (Esc)")}
+              aria-label={tr(lang, "关闭弹窗 (Esc)", "Close (Esc)")}
+              className="expand-icon-btn !w-9 !h-9"
+            >
               <X className="w-4 h-4" />
             </button>
           </div>
@@ -240,21 +335,62 @@ export function LandscapeChartCockpitModal({
           </div>
         )}
 
+        {dataset && !spec.customSeries && (
+          <div className="grid grid-cols-4 gap-3">
+            {[
+              lockedPoint
+                ? [
+                    `${tr(lang, "当前锁定日期", "Locked")} (${lockedPoint.dateLabel})`,
+                    `${Math.round(lockedPoint.primaryValue * 10) / 10} ${dataset.unit}${
+                      lockedPoint.secondaryValue != null
+                        ? ` · ${tr(lang, "最高", "Peak")} ${Math.round(lockedPoint.secondaryValue)}`
+                        : ""
+                    }`,
+                    true,
+                  ]
+                : [localizeText(dataset.averageLabel, lang), localizeText(dataset.averageValue, lang), false],
+              [localizeText(dataset.highLabel, lang), localizeText(dataset.highValue, lang), false],
+              [localizeText(dataset.lowLabel, lang), localizeText(dataset.lowValue, lang), false],
+              [localizeText(dataset.extraLabel, lang), localizeText(dataset.extraValue, lang), false],
+            ].map(([lbl, val, isHighlight], idx) => (
+              <div
+                key={idx}
+                className="px-3.5 py-2.5 rounded-xl border"
+                style={{
+                  background: isHighlight ? "rgba(61,214,156,0.08)" : "var(--glass-subpanel-bg)",
+                  borderColor: isHighlight ? "rgba(61,214,156,0.34)" : "var(--outline)",
+                }}
+              >
+                <div
+                  className="text-[11px]"
+                  style={{ color: isHighlight ? "var(--secondary)" : "var(--text-sub)" }}
+                >
+                  {lbl as string}
+                </div>
+                <div className="mono text-[15.5px] font-bold mt-0.5" style={{ color: "var(--text-main)" }}>
+                  {val as string}
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
+
         <div
           className="rounded-2xl p-4 border relative"
           style={{ background: "var(--glass-subpanel-bg)", borderColor: "var(--outline-soft)" }}
         >
           {loading && (
             <div className="absolute top-3 left-5 text-[11px] mono" style={{ color: "var(--secondary)" }}>
-              {tr(lang, "正在同步遥测序列…", "Loading telemetry series…")}
+              {tr(lang, "正在读取历史记录…", "Loading trend data…")}
             </div>
           )}
           <InteractiveTelemetryChart
             series={series}
             secondarySeries={secSeries}
+            missingMask={missingMask}
             labels={labels}
             color={spec.accentColor}
-            secondaryColor={spec.secondaryColor || "#4EDEA3"}
+            secondaryColor={spec.secondaryColor || "#3DD69C"}
             unit={dataset?.unit || spec.unit}
             averageValue={spec.customSeries?.averageValue}
             meanPrefix={tr(lang, "均值", "Avg")}
@@ -264,36 +400,28 @@ export function LandscapeChartCockpitModal({
             }
             secondaryLegend={
               spec.customSeries?.secondaryLegend ||
-              (dataset?.secondaryLegend ? localizeText(dataset.secondaryLegend, lang) : undefined)
+              (secSeries && dataset?.secondaryLegend ? localizeText(dataset.secondaryLegend, lang) : undefined)
             }
-            height={340}
+            lockedIndex={lockedIndex}
+            onLockedIndexChange={handleLockedChange}
+            enableKeyboardScrub={true}
+            height={330}
             yTickCount={5}
             xTickCount={7}
             maxPlottedDots={26}
           />
         </div>
 
-        {dataset && !spec.customSeries && (
-          <div className="grid grid-cols-4 gap-3">
-            {[
-              [localizeText(dataset.averageLabel, lang), localizeText(dataset.averageValue, lang)],
-              [localizeText(dataset.highLabel, lang), localizeText(dataset.highValue, lang)],
-              [localizeText(dataset.lowLabel, lang), localizeText(dataset.lowValue, lang)],
-              [localizeText(dataset.extraLabel, lang), localizeText(dataset.extraValue, lang)],
-            ].map(([lbl, val], idx) => (
-              <div
-                key={idx}
-                className="p-3 rounded-xl border"
-                style={{ background: "var(--surface-hi)", borderColor: "var(--outline)" }}
-              >
-                <div className="text-[11px]" style={{ color: "var(--text-sub)" }}>
-                  {lbl}
-                </div>
-                <div className="mono text-[16px] font-bold mt-0.5">{val}</div>
-              </div>
-            ))}
-          </div>
-        )}
+        <div className="flex items-center justify-between text-[11px] mono px-1" style={{ color: "var(--text-muted)" }}>
+          <span>
+            {tr(
+              lang,
+              "点击任意打点可锁定 / 解锁读数 · ← / → 键逐日切换 · 未佩戴日期留白断线",
+              "Click point to lock/unlock · ← / → to step dates · Missing days stay broken"
+            )}
+          </span>
+          <span>{tr(lang, "Esc 关闭并保留焦点", "Esc to close")}</span>
+        </div>
       </motion.div>
     </motion.div>
   );
@@ -511,7 +639,13 @@ export function GarminAccountModal({
               ⌘,
             </span>
           </div>
-          <button type="button" onClick={onClose} className="expand-icon-btn">
+          <button
+            type="button"
+            onClick={onClose}
+            title={tr(resolvedLang, "关闭偏好设置 (Esc)", "Close Preferences (Esc)")}
+            aria-label={tr(resolvedLang, "关闭偏好设置 (Esc)", "Close Preferences (Esc)")}
+            className="expand-icon-btn"
+          >
             <X className="w-4 h-4" />
           </button>
         </div>

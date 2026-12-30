@@ -492,6 +492,7 @@ export function ExpandChartButton({
   onClick: () => void;
   title?: string;
 }) {
+  const label = title || "放大曲线查看";
   return (
     <button
       type="button"
@@ -499,7 +500,8 @@ export function ExpandChartButton({
         e.stopPropagation();
         onClick();
       }}
-      title={title || "Expand Fullscreen Chart"}
+      title={label}
+      aria-label={label}
       className="expand-icon-btn !w-7 !h-7 shrink-0"
     >
       <Maximize2 className="w-3 h-3" />
@@ -776,10 +778,10 @@ export function SleepHypnogramChart({
   };
 
   const laneColor = (kind: string) => {
-    if (kind === "awake") return "#FFB95F";
-    if (kind === "rem") return "#FF6B8B";
-    if (kind === "light") return "#4EDEA3";
-    return "#94A3FF";
+    if (kind === "awake") return "#E0A150";
+    if (kind === "rem") return "#3DD69C";
+    if (kind === "light") return "#3D4557";
+    return "#21766B";
   };
 
   const totalWeight = Math.max(0.1, safeStages.reduce((acc, s) => acc + Math.max(0.15, s.weight), 0));
@@ -878,38 +880,62 @@ export function SleepHypnogramChart({
   );
 }
 
-export function ReadinessRadialGauge({ score }: { score: number }) {
+export function ReadinessRadialGauge({
+  score,
+  hasScore = true,
+  size = 86,
+}: {
+  score: number;
+  hasScore?: boolean;
+  size?: number;
+}) {
   const mounted = useAnimatedGaugeMount();
-  const clamped = Math.max(0, Math.min(100, score));
-  const size = 88;
-  const r = 36.5;
+  const clamped = hasScore ? Math.max(0, Math.min(100, score)) : 0;
+  const cx = size / 2;
+  const r = size * 0.415;
   const c = 2 * Math.PI * r;
-  const filled = mounted ? (clamped / 100) * c : 0;
-  const color =
-    clamped >= 80 ? "var(--secondary)" : clamped >= 60 ? "var(--tertiary)" : "var(--primary)";
+  const filled = mounted && hasScore ? (clamped / 100) * c : 0;
+  const color = !hasScore
+    ? "var(--text-muted)"
+    : clamped >= 70
+    ? "var(--secondary)"
+    : clamped >= 50
+    ? "var(--tertiary)"
+    : "var(--primary)";
 
   return (
-    <div className="relative w-[88px] h-[88px] flex items-center justify-center shrink-0">
+    <div
+      className="relative flex items-center justify-center shrink-0"
+      style={{ width: size, height: size }}
+    >
       <svg width={size} height={size} viewBox={`0 0 ${size} ${size}`} className="-rotate-90">
-        <circle cx={44} cy={44} r={r} fill="none" stroke="var(--surface-highest)" strokeWidth="7.5" />
-        <circle
-          cx={44}
-          cy={44}
-          r={r}
-          fill="none"
-          stroke={color}
-          strokeWidth="7.5"
-          strokeDasharray={`${filled} ${c}`}
-          strokeLinecap="round"
-          className="gauge-ring-progress"
-        />
+        <circle cx={cx} cy={cx} r={r} fill="none" stroke="var(--surface-highest)" strokeWidth="7" />
+        {hasScore && (
+          <circle
+            cx={cx}
+            cy={cx}
+            r={r}
+            fill="none"
+            stroke={color}
+            strokeWidth="7"
+            strokeDasharray={`${filled} ${c}`}
+            strokeLinecap="round"
+            className="gauge-ring-progress"
+          />
+        )}
       </svg>
       <div className="absolute inset-0 flex flex-col items-center justify-center pointer-events-none">
-        <span className="mono text-[25px] font-bold leading-none" style={{ color }}>
-          {clamped}
+        <span
+          className="mono font-bold leading-none"
+          style={{
+            fontSize: size >= 84 ? 25 : 21,
+            color: hasScore ? "var(--text-main)" : "var(--text-muted)",
+          }}
+        >
+          {hasScore ? clamped : "--"}
         </span>
-        <span className="mono text-[9.5px] mt-0.5" style={{ color: "var(--text-sub)" }}>
-          /100
+        <span className="mono text-[9.5px] mt-0.5" style={{ color: "var(--text-muted)" }}>
+          {hasScore ? "/100" : "N/A"}
         </span>
       </div>
     </div>
@@ -1048,67 +1074,100 @@ export function CenteredStressRing({
 export function CenteredStepsRing({
   steps,
   goal,
+  size = 148,
+  compactPercentOnly = false,
+  lang = "zh",
 }: {
   steps: number;
   goal: number;
+  size?: number;
+  compactPercentOnly?: boolean;
+  lang?: ResolvedLanguage;
 }) {
   const mounted = useAnimatedGaugeMount();
-  const size = 148;
   const cx = size / 2;
-  const r = 61;
+  const strokeW = compactPercentOnly ? 8.5 : 11.5;
+  const r = cx - strokeW - 3;
   const c = 2 * Math.PI * r;
   const ratio = goal > 0 ? steps / goal : 0;
   const rawPct = Math.max(0.04, Math.min(1, ratio));
   const pct = mounted ? rawPct : 0;
-  const strokeColor = steps >= goal ? "var(--secondary)" : "var(--primary)";
+  const strokeColor = steps >= goal ? "var(--secondary)" : "rgba(61, 214, 156, 0.72)";
+  const pctText = `${Math.round(ratio * 100)}%`;
 
   return (
-    <div className="relative w-[148px] h-[148px] flex items-center justify-center shrink-0">
+    <div
+      className="relative flex items-center justify-center shrink-0"
+      style={{ width: size, height: size }}
+    >
       <svg width={size} height={size} viewBox={`0 0 ${size} ${size}`} className="-rotate-90">
-        <circle cx={cx} cy={cx} r={r - 12} fill="none" stroke="var(--outline-soft)" strokeWidth="1" strokeDasharray="2 4" />
-        <circle cx={cx} cy={cx} r={r} fill="none" stroke="var(--surface-highest)" strokeWidth="11.5" />
+        {!compactPercentOnly && (
+          <circle cx={cx} cy={cx} r={r - 12} fill="none" stroke="var(--outline-soft)" strokeWidth="1" strokeDasharray="2 4" />
+        )}
+        <circle cx={cx} cy={cx} r={r} fill="none" stroke="var(--surface-highest)" strokeWidth={strokeW} />
         <circle
           cx={cx}
           cy={cx}
           r={r}
           fill="none"
           stroke={strokeColor}
-          strokeWidth="11.5"
+          strokeWidth={strokeW}
           strokeDasharray={`${pct * c} ${c}`}
           strokeLinecap="round"
           className="gauge-ring-progress"
         />
       </svg>
-      <div className="absolute inset-0 flex flex-col items-center justify-center pointer-events-none px-3">
-        <span className="mono text-[25px] font-bold leading-none truncate">
-          {steps.toLocaleString()}
-        </span>
-        <span className="mono text-[11px] mt-1.5" style={{ color: "var(--text-sub)" }}>
-          / {goal.toLocaleString()}
-        </span>
-        <span
-          className="mono text-[10px] font-bold mt-1 px-1.5 py-0.2 rounded"
-          style={{
-            background: steps >= goal ? "rgba(78,222,163,0.16)" : "rgba(255,85,65,0.14)",
-            color: strokeColor,
-          }}
-        >
-          {Math.round(ratio * 100)}%
-        </span>
+      <div className="absolute inset-0 flex flex-col items-center justify-center pointer-events-none px-2">
+        {compactPercentOnly ? (
+          <>
+            <span className="mono text-[19px] font-bold leading-none" style={{ color: "var(--text-main)" }}>
+              {pctText}
+            </span>
+            <span
+              className="text-[10px] mt-1 font-medium"
+              style={{ color: steps >= goal ? "var(--secondary)" : "var(--text-muted)" }}
+            >
+              {steps >= goal ? tr(lang, "已达标", "Goal met") : tr(lang, "进行中", "Active")}
+            </span>
+          </>
+        ) : (
+          <>
+            <span className="mono text-[25px] font-bold leading-none truncate">
+              {steps.toLocaleString()}
+            </span>
+            <span className="mono text-[11px] mt-1.5" style={{ color: "var(--text-sub)" }}>
+              / {goal.toLocaleString()}
+            </span>
+            <span
+              className="mono text-[10px] font-bold mt-1 px-1.5 py-0.2 rounded"
+              style={{
+                background: steps >= goal ? "rgba(61,214,156,0.16)" : "rgba(255,85,65,0.14)",
+                color: strokeColor,
+              }}
+            >
+              {pctText}
+            </span>
+          </>
+        )}
       </div>
     </div>
   );
 }
 
 /**
- * True-Pixel Monotone Cubic Spline Telemetry Chart with Dual-Band Auto-Normalization & Progressive Draw Animation.
+ * True-Pixel Monotone Cubic Spline Telemetry Chart with:
+ * - Authentic Missing-Day Segmentation (`missingMask` breaks curve & renders subtle gap bands)
+ * - Dual-Band Auto-Normalization & Progressive Draw Animation
+ * - Permanent exact numeric values on plotted keypoints + horizontal mean reference line
+ * - Click-to-Lock Point + Left/Right Keyboard Stepping
  */
 export function InteractiveTelemetryChart({
   series,
   secondarySeries,
+  missingMask,
   labels,
   color = "#FF5541",
-  secondaryColor = "#4EDEA3",
+  secondaryColor = "#3DD69C",
   unit = "",
   secondaryUnit,
   primaryLegend,
@@ -1123,9 +1182,14 @@ export function InteractiveTelemetryChart({
   yTickCount = 5,
   xTickCount = 6,
   showDots = false,
+  lockedIndex,
+  onLockedIndexChange,
+  enableKeyboardScrub = false,
+  emptyText = "当前时间范围暂无有效同步记录",
 }: {
   series: number[];
   secondarySeries?: number[];
+  missingMask?: boolean[];
   labels?: string[];
   color?: string;
   secondaryColor?: string;
@@ -1143,41 +1207,96 @@ export function InteractiveTelemetryChart({
   yTickCount?: number;
   xTickCount?: number;
   showDots?: boolean;
+  lockedIndex?: number | null;
+  onLockedIndexChange?: (idx: number | null) => void;
+  enableKeyboardScrub?: boolean;
+  emptyText?: string;
 }) {
   const [hoverIdx, setHoverIdx] = useState<number | null>(null);
+  const [internalLockedIdx, setInternalLockedIdx] = useState<number | null>(null);
   const { ref, w: W, h: measuredH } = useMeasuredSize(760, height);
   const H = fillContainer ? measuredH : height;
   const uid = useId().replace(/:/g, "");
   const skipAnim = shouldSkipChartAnimation();
 
-  const safeSeries = series.length >= 2 ? series : [52, 56, 54, 58, 55];
+  const resolvedLockedIdx = lockedIndex !== undefined ? lockedIndex : internalLockedIdx;
+  const setResolvedLockedIdx = (next: number | null) => {
+    if (onLockedIndexChange) onLockedIndexChange(next);
+    else setInternalLockedIdx(next);
+  };
+
+  const nTotal = series.length;
+  const isMissingAt = (idx: number): boolean =>
+    Boolean(missingMask && missingMask[idx]) || !Number.isFinite(series[idx]);
+
+  const validIndices = useMemo(() => {
+    const out: number[] = [];
+    for (let i = 0; i < series.length; i++) {
+      if (!isMissingAt(i)) out.push(i);
+    }
+    return out;
+  }, [series, missingMask]);
+
+  // Keyboard Left/Right navigation across valid points when enabled
+  useEffect(() => {
+    if (!enableKeyboardScrub || validIndices.length === 0) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return;
+      if (e.key !== "ArrowLeft" && e.key !== "ArrowRight") return;
+      e.preventDefault();
+      const cur =
+        resolvedLockedIdx !== null && validIndices.includes(resolvedLockedIdx)
+          ? validIndices.indexOf(resolvedLockedIdx)
+          : validIndices.length - 1;
+      const nextPos =
+        e.key === "ArrowLeft"
+          ? Math.max(0, cur - 1)
+          : Math.min(validIndices.length - 1, cur + 1);
+      setResolvedLockedIdx(validIndices[nextPos]);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [enableKeyboardScrub, validIndices, resolvedLockedIdx]);
+
+  const safeSeries = series;
+  const validPriVals = useMemo(() => validIndices.map((i) => safeSeries[i]), [validIndices, safeSeries]);
   const validSec =
     secondarySeries && secondarySeries.length === safeSeries.length ? secondarySeries : undefined;
+  const validSecVals = useMemo(
+    () =>
+      validSec
+        ? validIndices
+            .map((i) => validSec[i])
+            .filter((v) => Number.isFinite(v))
+        : [],
+    [validSec, validIndices]
+  );
 
-  // Compute arithmetic mean (or use authoritative Garmin averageValue when supplied)
+  // Compute arithmetic mean strictly over valid non-missing values
   const resolvedMean = useMemo(() => {
     if (typeof averageValue === "number" && Number.isFinite(averageValue) && averageValue > 0) {
       return averageValue;
     }
-    const pos = safeSeries.filter((v) => Number.isFinite(v) && v > 0);
-    const arr = pos.length > 0 ? pos : safeSeries;
+    if (validPriVals.length === 0) return 0;
+    const pos = validPriVals.filter((v) => v > 0);
+    const arr = pos.length > 0 ? pos : validPriVals;
     return arr.reduce((acc, v) => acc + v, 0) / Math.max(1, arr.length);
-  }, [averageValue, safeSeries]);
+  }, [averageValue, validPriVals]);
 
-  // Detect whether secondary series operates on a distinct vertical scale
-  const priMinRaw = Math.min(...safeSeries, resolvedMean);
-  const priMaxRaw = Math.max(...safeSeries, resolvedMean);
+  const priMinRaw = validPriVals.length > 0 ? Math.min(...validPriVals, resolvedMean) : 0;
+  const priMaxRaw = validPriVals.length > 0 ? Math.max(...validPriVals, resolvedMean) : 100;
   const priSpanRaw = Math.max(1, priMaxRaw - priMinRaw);
 
-  const secMinRaw = validSec ? Math.min(...validSec) : priMinRaw;
-  const secMaxRaw = validSec ? Math.max(...validSec) : priMaxRaw;
+  const secMinRaw = validSecVals.length > 0 ? Math.min(...validSecVals) : priMinRaw;
+  const secMaxRaw = validSecVals.length > 0 ? Math.max(...validSecVals) : priMaxRaw;
   const secSpanRaw = Math.max(1, secMaxRaw - secMinRaw);
   const isConstantSecGoal = Boolean(
-    validSec && Math.max(...validSec) - Math.min(...validSec) < 1e-3
+    validSecVals.length > 0 && Math.max(...validSecVals) - Math.min(...validSecVals) < 1e-3
   );
 
   const useDualAxis = Boolean(
     validSec &&
+      validSecVals.length > 0 &&
       !isConstantSecGoal &&
       (secMaxRaw > priMaxRaw * 1.45 ||
         priMaxRaw > secMaxRaw * 1.45 ||
@@ -1185,7 +1304,6 @@ export function InteractiveTelemetryChart({
         priSpanRaw > secSpanRaw * 2.6)
   );
 
-  // Wilkinson Nice-Number Axis Domains & Clean Human Intervals
   const priScale = useMemo(
     () =>
       useDualAxis
@@ -1223,50 +1341,93 @@ export function InteractiveTelemetryChart({
   const plotH = Math.max(36, H - padT - padB);
 
   const mapX = (i: number) =>
-    padL + (safeSeries.length <= 1 ? 0 : (i / (safeSeries.length - 1)) * plotW);
+    padL + (nTotal <= 1 ? plotW * 0.5 : (i / (nTotal - 1)) * plotW);
   const mapPriY = (v: number) => padT + plotH - ((v - priMin) / priDenom) * plotH;
   const mapSecY = (v: number) => padT + plotH - ((v - secMin) / secDenom) * plotH;
 
-  // Full-resolution 100%-sample waveform coordinates (up to 600 points, zero pre-downsampling!)
+  // Coordinates for all indices (missing slots still hold X for gap bands)
   const priPts: Point2D[] = useMemo(
-    () => safeSeries.map((v, i) => ({ x: mapX(i), y: mapPriY(v) })),
-    [safeSeries, padL, plotW, padT, plotH, priMin, priDenom]
+    () => safeSeries.map((v, i) => ({ x: mapX(i), y: isMissingAt(i) ? padT + plotH : mapPriY(v) })),
+    [safeSeries, missingMask, padL, plotW, padT, plotH, priMin, priDenom]
   );
   const secPts: Point2D[] | null = useMemo(
-    () => (validSec ? validSec.map((v, i) => ({ x: mapX(i), y: mapSecY(v) })) : null),
-    [validSec, padL, plotW, padT, plotH, secMin, secDenom]
-  );
-
-  const linePath = useMemo(() => buildMonotoneSplinePath(priPts), [priPts]);
-  const areaPath = useMemo(
     () =>
-      `${linePath} L ${priPts[priPts.length - 1].x.toFixed(2)} ${(padT + plotH).toFixed(
-        2
-      )} L ${priPts[0].x.toFixed(2)} ${(padT + plotH).toFixed(2)} Z`,
-    [linePath, priPts, padT, plotH]
+      validSec
+        ? validSec.map((v, i) => ({ x: mapX(i), y: isMissingAt(i) ? padT + plotH : mapSecY(v) }))
+        : null,
+    [validSec, missingMask, padL, plotW, padT, plotH, secMin, secDenom]
   );
-  const secPath = useMemo(() => (secPts ? buildMonotoneSplinePath(secPts) : null), [secPts]);
 
-  // Adaptive key-extrema plotted dot indices:
-  // - Discrete/medium series (<= maxDots): every sample is a plotted dot
-  // - High-granularity waveforms (60..600 pts): Start, End, Global Peak, Global Min + evenly spaced local extrema
+  // Build contiguous valid segments & missing gap bands so missing days cleanly break the spline!
+  const { priSegments, secSegments, missingBands } = useMemo(() => {
+    const pSegs: Array<{ lineD: string; areaD: string; singlePt?: Point2D }> = [];
+    const sSegs: Array<{ lineD: string }> = [];
+    const mBands: Array<{ startIdx: number; endIdx: number; x1: number; x2: number }> = [];
+
+    let run: number[] = [];
+    let missStart: number | null = null;
+    const flushRun = () => {
+      if (run.length === 0) return;
+      const pts = run.map((i) => priPts[i]);
+      if (pts.length >= 2) {
+        const lineD = buildMonotoneSplinePath(pts);
+        const areaD = `${lineD} L ${pts[pts.length - 1].x.toFixed(2)} ${(padT + plotH).toFixed(
+          2
+        )} L ${pts[0].x.toFixed(2)} ${(padT + plotH).toFixed(2)} Z`;
+        pSegs.push({ lineD, areaD });
+      } else if (pts.length === 1) {
+        pSegs.push({ lineD: "", areaD: "", singlePt: pts[0] });
+      }
+      if (secPts && run.length >= 2) {
+        const sPts = run.map((i) => secPts[i]);
+        sSegs.push({ lineD: buildMonotoneSplinePath(sPts) });
+      }
+      run = [];
+    };
+
+    const stepX = nTotal > 1 ? plotW / (nTotal - 1) : 14;
+    for (let i = 0; i < nTotal; i++) {
+      if (isMissingAt(i)) {
+        flushRun();
+        if (missStart === null) missStart = i;
+      } else {
+        if (missStart !== null) {
+          const x1 = Math.max(padL, mapX(missStart) - stepX * 0.42);
+          const x2 = Math.min(padL + plotW, mapX(i - 1) + stepX * 0.42);
+          mBands.push({ startIdx: missStart, endIdx: i - 1, x1, x2: Math.max(x1 + 3, x2) });
+          missStart = null;
+        }
+        run.push(i);
+      }
+    }
+    flushRun();
+    if (missStart !== null) {
+      const x1 = Math.max(padL, mapX(missStart) - stepX * 0.42);
+      const x2 = Math.min(padL + plotW, mapX(nTotal - 1) + stepX * 0.42);
+      mBands.push({ startIdx: missStart, endIdx: nTotal - 1, x1, x2: Math.max(x1 + 3, x2) });
+    }
+    return { priSegments: pSegs, secSegments: sSegs, missingBands: mBands };
+  }, [priPts, secPts, nTotal, padL, padT, plotW, plotH, missingMask]);
+
   const resolvedMaxDots = useMemo(() => {
     if (maxPlottedDots && maxPlottedDots > 0) return maxPlottedDots;
     const densityFactor = validSec && !isConstantSecGoal ? 46 : 38;
     return Math.max(8, Math.min(26, Math.floor(plotW / densityFactor)));
   }, [maxPlottedDots, plotW, validSec, isConstantSecGoal]);
 
-  const priDotIndices = useMemo(
-    () => selectKeypointIndices(safeSeries, resolvedMaxDots),
-    [safeSeries, resolvedMaxDots]
-  );
-  const secDotIndices = useMemo(
-    () =>
-      validSec && !isConstantSecGoal
-        ? selectKeypointIndices(validSec, Math.max(7, Math.round(resolvedMaxDots * 0.85)))
-        : [],
-    [validSec, isConstantSecGoal, resolvedMaxDots]
-  );
+  // Select keypoints strictly among valid (non-missing) indices
+  const priDotIndices = useMemo(() => {
+    if (validIndices.length === 0) return [];
+    const localChosen = selectKeypointIndices(validPriVals, resolvedMaxDots);
+    return localChosen.map((k) => validIndices[k]);
+  }, [validIndices, validPriVals, resolvedMaxDots]);
+
+  const secDotIndices = useMemo(() => {
+    if (!validSec || isConstantSecGoal || validIndices.length === 0) return [];
+    const vals = validIndices.map((i) => validSec[i]);
+    const localChosen = selectKeypointIndices(vals, Math.max(7, Math.round(resolvedMaxDots * 0.85)));
+    return localChosen.map((k) => validIndices[k]);
+  }, [validSec, isConstantSecGoal, validIndices, resolvedMaxDots]);
 
   const priDotPts = useMemo(() => priDotIndices.map((idx) => priPts[idx]), [priDotIndices, priPts]);
   const priDotVals = useMemo(() => priDotIndices.map((idx) => safeSeries[idx]), [priDotIndices, safeSeries]);
@@ -1281,16 +1442,14 @@ export function InteractiveTelemetryChart({
 
   const meanY = Math.max(padT + 4, Math.min(padT + plotH - 4, mapPriY(resolvedMean)));
   const meanBadgeText = `${meanPrefix} ${formatExactPointValue(resolvedMean)}${unit ? ` ${unit}` : ""}`;
-  // Place mean badge on left if rightmost curve samples sit right on top of `meanY`
   const rightTailNearMean = useMemo(() => {
-    const tailStart = Math.max(0, Math.floor(priPts.length * 0.82));
-    return priPts.slice(tailStart).some((p) => Math.abs(p.y - meanY) < 13);
-  }, [priPts, meanY]);
+    const tailStart = Math.max(0, Math.floor(validIndices.length * 0.82));
+    return validIndices.slice(tailStart).some((idx) => Math.abs(priPts[idx].y - meanY) < 13);
+  }, [validIndices, priPts, meanY]);
 
-  // Compute collision-free value labels for EVERY plotted dot on primary & secondary curves
   const { priLabels, secLabels } = useMemo(() => {
     const sharedOccupied: LabelBox[] = [];
-    if (showMeanLine) {
+    if (showMeanLine && validIndices.length >= 2) {
       const badgeW = meanBadgeText.length * 6.4 + 10;
       sharedOccupied.push({
         x: rightTailNearMean ? padL + 4 : W - padR - badgeW - 4,
@@ -1331,6 +1490,7 @@ export function InteractiveTelemetryChart({
     secDotPts,
     secDotVals,
     showMeanLine,
+    validIndices.length,
     meanBadgeText,
     rightTailNearMean,
     meanY,
@@ -1342,14 +1502,16 @@ export function InteractiveTelemetryChart({
     hasLegend,
   ]);
 
-  // Deterministic signature so switching metric, time range, or activity smoothly replays the curve draw animation
   const animKey = useMemo(() => {
-    const first = safeSeries[0]?.toFixed(1) ?? "0";
-    const mid = safeSeries[Math.floor(safeSeries.length / 2)]?.toFixed(1) ?? "0";
-    const last = safeSeries[safeSeries.length - 1]?.toFixed(1) ?? "0";
-    const secTag = validSec ? `${validSec[0]?.toFixed(1)}-${validSec[validSec.length - 1]?.toFixed(1)}` : "none";
-    return `${safeSeries.length}-${first}-${mid}-${last}-${secTag}-${color}`;
-  }, [safeSeries, validSec, color]);
+    const first = validPriVals[0]?.toFixed(1) ?? "0";
+    const mid = validPriVals[Math.floor(validPriVals.length / 2)]?.toFixed(1) ?? "0";
+    const last = validPriVals[validPriVals.length - 1]?.toFixed(1) ?? "0";
+    const secTag =
+      validSec && validSecVals.length > 0
+        ? `${validSecVals[0]?.toFixed(1)}-${validSecVals[validSecVals.length - 1]?.toFixed(1)}`
+        : "none";
+    return `${nTotal}-${validIndices.length}-${first}-${mid}-${last}-${secTag}-${color}`;
+  }, [nTotal, validIndices.length, validPriVals, validSec, validSecVals, color]);
 
   const yTicks = priScale.ticks.map((val, k) => {
     const frac = k / Math.max(1, priScale.ticks.length - 1);
@@ -1359,19 +1521,73 @@ export function InteractiveTelemetryChart({
 
   const resolvedLabels =
     labels && labels.length > 0 ? labels : safeSeries.map((_, i) => `${i + 1}`);
-  const effectiveXTicks = xAxisTickOverride && xAxisTickOverride.length >= 2
-    ? xAxisTickOverride.length
-    : Math.min(xTickCount, resolvedLabels.length);
-  const xTicks = Array.from({ length: effectiveXTicks }, (_, k) => {
-    const frac = k / Math.max(1, effectiveXTicks - 1);
-    if (xAxisTickOverride && xAxisTickOverride.length >= 2) {
-      return { x: padL + frac * plotW, text: xAxisTickOverride[k] };
+  const effectiveXTicks =
+    xAxisTickOverride && xAxisTickOverride.length >= 2
+      ? xAxisTickOverride.length
+      : Math.min(xTickCount, Math.max(1, resolvedLabels.length));
+  const xTicks =
+    nTotal === 0
+      ? []
+      : Array.from({ length: effectiveXTicks }, (_, k) => {
+          const frac = k / Math.max(1, effectiveXTicks - 1);
+          if (xAxisTickOverride && xAxisTickOverride.length >= 2) {
+            return { x: padL + frac * plotW, text: xAxisTickOverride[k] };
+          }
+          const idx = Math.round(frac * (resolvedLabels.length - 1));
+          return { x: mapX(idx), text: resolvedLabels[idx] };
+        });
+
+  const findNearestValidIndex = (rawIdx: number): number | null => {
+    if (validIndices.length === 0) return null;
+    if (!isMissingAt(rawIdx)) return rawIdx;
+    let best = validIndices[0];
+    let bestDist = Math.abs(best - rawIdx);
+    for (const vIdx of validIndices) {
+      const d = Math.abs(vIdx - rawIdx);
+      if (d < bestDist) {
+        best = vIdx;
+        bestDist = d;
+      }
     }
-    const idx = Math.round(frac * (resolvedLabels.length - 1));
-    return { x: mapX(idx), text: resolvedLabels[idx] };
-  });
+    return best;
+  };
+
+  const activeIdx =
+    hoverIdx !== null && !isMissingAt(hoverIdx)
+      ? hoverIdx
+      : resolvedLockedIdx !== null &&
+        resolvedLockedIdx >= 0 &&
+        resolvedLockedIdx < nTotal &&
+        !isMissingAt(resolvedLockedIdx)
+      ? resolvedLockedIdx
+      : null;
+  const isShowingLocked = hoverIdx === null && activeIdx !== null && activeIdx === resolvedLockedIdx;
 
   void showDots;
+
+  // Honest Empty State (Zero fabricated demo curve!)
+  if (validIndices.length === 0) {
+    return (
+      <div
+        ref={ref}
+        className={`relative w-full flex flex-col items-center justify-center rounded-xl border border-dashed ${
+          fillContainer ? "h-full min-h-[110px]" : ""
+        }`}
+        style={{
+          ...(fillContainer ? {} : { height }),
+          borderColor: "var(--outline)",
+          background: "rgba(255,255,255,0.015)",
+        }}
+      >
+        <div className="text-[12.5px] font-medium" style={{ color: "var(--text-sub)" }}>
+          {emptyText}
+        </div>
+        <div className="text-[11px] mono mt-1" style={{ color: "var(--text-muted)" }}>
+          --
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div
@@ -1379,33 +1595,43 @@ export function InteractiveTelemetryChart({
       className={`relative w-full ${fillContainer ? "h-full min-h-[96px]" : ""}`}
       style={fillContainer ? undefined : { height }}
     >
-      {/* Subtle Top-Right Legend / Live Hover Scrubber Pill */}
-      {hoverIdx !== null && safeSeries[hoverIdx] !== undefined ? (
+      {/* Top-Right Hover / Locked Focus Pill OR Clean Legend */}
+      {activeIdx !== null && safeSeries[activeIdx] !== undefined ? (
         <div
-          className="absolute top-0.5 right-2 z-10 px-2.5 py-1 rounded-lg text-[11px] mono font-medium pointer-events-none border shadow-lg"
+          className="absolute top-0.5 right-2 z-10 px-2.5 py-1 rounded-lg text-[11px] mono font-medium pointer-events-none border shadow-lg flex items-center gap-1.5"
           style={{
             background: "var(--surface-hi)",
-            borderColor: "var(--outline-hover)",
+            borderColor: isShowingLocked ? "var(--secondary)" : "var(--outline-hover)",
             color: "var(--text-main)",
           }}
         >
+          {isShowingLocked && (
+            <span
+              className="w-1.5 h-1.5 rounded-full shrink-0"
+              style={{ background: "var(--secondary)" }}
+            />
+          )}
           <span style={{ color: "var(--text-sub)" }}>
-            {resolvedLabels[Math.min(hoverIdx, resolvedLabels.length - 1)] || `#${hoverIdx + 1}`}
+            {resolvedLabels[Math.min(activeIdx, resolvedLabels.length - 1)] || `#${activeIdx + 1}`}
           </span>
           {" · "}
           {primaryLegend ? <span className="opacity-75">{primaryLegend} </span> : null}
-          <strong style={{ color }}>{Number(safeSeries[hoverIdx].toFixed(1))}</strong>
+          <strong style={{ color }}>{formatExactPointValue(safeSeries[activeIdx])}</strong>
           {unit ? <span className="opacity-75"> {unit}</span> : null}
-          {validSec && validSec[hoverIdx] !== undefined && (
+          {validSec && validSec[activeIdx] !== undefined && (
             <>
-              {"  ·  "}
+              {" · "}
               {secondaryLegend ? <span className="opacity-75">{secondaryLegend} </span> : null}
-              <strong style={{ color: secondaryColor }}>{Number(validSec[hoverIdx].toFixed(1))}</strong>
-              {secondaryUnit || unit ? <span className="opacity-75"> {secondaryUnit ?? unit}</span> : null}
+              <strong style={{ color: secondaryColor }}>
+                {formatExactPointValue(validSec[activeIdx])}
+              </strong>
+              {secondaryUnit || unit ? (
+                <span className="opacity-75"> {secondaryUnit ?? unit}</span>
+              ) : null}
             </>
           )}
         </div>
-      ) : (primaryLegend || secondaryLegend) ? (
+      ) : primaryLegend || secondaryLegend ? (
         <div
           className="absolute top-0 z-10 flex items-center gap-3 text-[10.5px] mono pointer-events-none"
           style={{ right: useDualAxis ? 42 : 8 }}
@@ -1430,31 +1656,44 @@ export function InteractiveTelemetryChart({
         width={W}
         height={H}
         viewBox={`0 0 ${W} ${H}`}
-        className="w-full h-full overflow-visible select-none"
+        className="w-full h-full overflow-visible select-none cursor-crosshair"
         onMouseMove={(e) => {
+          if (nTotal <= 0) return;
           const rect = e.currentTarget.getBoundingClientRect();
           const relX = e.clientX - rect.left;
           const clamped = Math.max(padL, Math.min(W - padR, relX));
-          const idx = Math.round(((clamped - padL) / plotW) * (safeSeries.length - 1));
-          setHoverIdx(Math.max(0, Math.min(safeSeries.length - 1, idx)));
+          const rawIdx =
+            nTotal <= 1
+              ? 0
+              : Math.round(((clamped - padL) / plotW) * (nTotal - 1));
+          const clampedIdx = Math.max(0, Math.min(nTotal - 1, rawIdx));
+          setHoverIdx(isMissingAt(clampedIdx) ? null : clampedIdx);
         }}
         onMouseLeave={() => setHoverIdx(null)}
+        onClick={(e) => {
+          if (nTotal <= 0) return;
+          const rect = e.currentTarget.getBoundingClientRect();
+          const relX = e.clientX - rect.left;
+          const clamped = Math.max(padL, Math.min(W - padR, relX));
+          const rawIdx =
+            nTotal <= 1
+              ? 0
+              : Math.round(((clamped - padL) / plotW) * (nTotal - 1));
+          const nearest = findNearestValidIndex(Math.max(0, Math.min(nTotal - 1, rawIdx)));
+          if (nearest !== null) {
+            setResolvedLockedIdx(resolvedLockedIdx === nearest ? null : nearest);
+          }
+        }}
       >
         <defs>
           <linearGradient id={`pri-grad-${uid}`} x1="0" y1="0" x2="0" y2="1">
-            <stop offset="0%" stopColor={color} stopOpacity="0.28" />
-            <stop offset="68%" stopColor={color} stopOpacity="0.07" />
+            <stop offset="0%" stopColor={color} stopOpacity="0.24" />
+            <stop offset="68%" stopColor={color} stopOpacity="0.06" />
             <stop offset="100%" stopColor={color} stopOpacity="0.0" />
           </linearGradient>
-          {secPath && (
-            <linearGradient id={`sec-grad-${uid}`} x1="0" y1="0" x2="0" y2="1">
-              <stop offset="0%" stopColor={secondaryColor} stopOpacity="0.12" />
-              <stop offset="100%" stopColor={secondaryColor} stopOpacity="0.0" />
-            </linearGradient>
-          )}
         </defs>
 
-        {/* Precision Hairline Reference Grid & True-Pixel 10.5px Axis Ticks */}
+        {/* Precision Hairline Reference Grid & Y-Axis Ticks */}
         {yTicks.map((t, idx) => (
           <g key={idx}>
             <line
@@ -1492,51 +1731,88 @@ export function InteractiveTelemetryChart({
           </g>
         ))}
 
-        {/* Soft Vertical Luminosity Area Fill */}
-        <path
-          d={areaPath}
-          fill={`url(#pri-grad-${uid})`}
-          className={skipAnim ? "" : "telemetry-area-reveal"}
-        />
+        {/* Missing / Unworn Day Gap Bands (Honest Discontinuity!) */}
+        {missingBands.map((band, bi) => (
+          <g key={`miss-${bi}`}>
+            <rect
+              x={band.x1}
+              y={padT}
+              width={Math.max(3, band.x2 - band.x1)}
+              height={plotH}
+              fill="rgba(152, 157, 170, 0.065)"
+              rx={2}
+            />
+            <line
+              x1={band.x1}
+              y1={padT}
+              x2={band.x1}
+              y2={padT + plotH}
+              stroke="rgba(152, 157, 170, 0.16)"
+              strokeDasharray="2 3"
+              strokeWidth="0.9"
+            />
+          </g>
+        ))}
 
-        {/* Secondary Monotone Cubic Spline (or Dashed Constant Goal Reference Line) */}
-        {secPath && secPts && (
+        {/* Segmented Vertical Luminosity Area Fill */}
+        {priSegments.map(
+          (seg, si) =>
+            seg.areaD && (
+              <path
+                key={`area-${si}`}
+                d={seg.areaD}
+                fill={`url(#pri-grad-${uid})`}
+                className={skipAnim ? "" : "telemetry-area-reveal"}
+              />
+            )
+        )}
+
+        {/* Segmented Secondary Monotone Spline */}
+        {secSegments.map((seg, si) => (
           <path
-            d={secPath}
+            key={`sec-${si}`}
+            d={seg.lineD}
             fill="none"
             stroke={secondaryColor}
             strokeOpacity={isConstantSecGoal ? "0.48" : "0.72"}
-            strokeWidth={isConstantSecGoal ? "1.4" : "1.75"}
+            strokeWidth={isConstantSecGoal ? "1.4" : "1.7"}
             strokeDasharray={isConstantSecGoal ? "4 4" : undefined}
             strokeLinecap="round"
             pathLength={isConstantSecGoal ? undefined : 1}
             className={skipAnim || isConstantSecGoal ? "" : "telemetry-curve-draw-sec"}
           />
+        ))}
+
+        {/* Segmented Primary Monotone Spline with Soft Glow */}
+        {priSegments.map(
+          (seg, si) =>
+            seg.lineD && (
+              <g key={`pri-${si}`}>
+                <path
+                  d={seg.lineD}
+                  fill="none"
+                  stroke={color}
+                  strokeOpacity="0.2"
+                  strokeWidth={nTotal > 80 ? "3.8" : "4.8"}
+                  strokeLinecap="round"
+                  pathLength={1}
+                  className={skipAnim ? "" : "telemetry-curve-draw"}
+                />
+                <path
+                  d={seg.lineD}
+                  fill="none"
+                  stroke={color}
+                  strokeWidth={nTotal > 80 ? "1.8" : "2.1"}
+                  strokeLinecap="round"
+                  pathLength={1}
+                  className={skipAnim ? "" : "telemetry-curve-draw"}
+                />
+              </g>
+            )
         )}
 
-        {/* Primary Monotone Cubic Spline with Subtle Glow Underlay */}
-        <path
-          d={linePath}
-          fill="none"
-          stroke={color}
-          strokeOpacity="0.22"
-          strokeWidth={safeSeries.length > 80 ? "4" : "5"}
-          strokeLinecap="round"
-          pathLength={1}
-          className={skipAnim ? "" : "telemetry-curve-draw"}
-        />
-        <path
-          d={linePath}
-          fill="none"
-          stroke={color}
-          strokeWidth={safeSeries.length > 80 ? "1.85" : "2.15"}
-          strokeLinecap="round"
-          pathLength={1}
-          className={skipAnim ? "" : "telemetry-curve-draw"}
-        />
-
-        {/* Garmin-Style Horizontal Mean / Average Reference Line Across Plot */}
-        {showMeanLine && (
+        {/* Horizontal Mean Reference Line Across Plot */}
+        {showMeanLine && validIndices.length >= 2 && (
           <g>
             <line
               x1={padL}
@@ -1544,8 +1820,8 @@ export function InteractiveTelemetryChart({
               x2={W - padR}
               y2={meanY}
               stroke="var(--text-main)"
-              strokeOpacity="0.52"
-              strokeWidth="1.25"
+              strokeOpacity="0.48"
+              strokeWidth="1.2"
               strokeDasharray="6 3"
             />
             <text
@@ -1555,7 +1831,7 @@ export function InteractiveTelemetryChart({
               fontSize="9.5"
               fontWeight="600"
               fill="var(--text-main)"
-              fillOpacity="0.88"
+              fillOpacity="0.86"
               className="mono"
               style={{
                 paintOrder: "stroke",
@@ -1569,13 +1845,14 @@ export function InteractiveTelemetryChart({
           </g>
         )}
 
-        {/* Secondary Curve Plotted Dots + Exact Numeric Labels (or Single Goal Badge when Constant) */}
+        {/* Secondary Curve Plotted Dots + Exact Numeric Labels */}
         {secPts &&
           validSec &&
+          validIndices.length > 0 &&
           (isConstantSecGoal ? (
             <text
               x={W - padR - 2}
-              y={Math.max(padT + 10, secPts[secPts.length - 1].y - 5)}
+              y={Math.max(padT + 10, secPts[validIndices[validIndices.length - 1]].y - 5)}
               textAnchor="end"
               fontSize="9.5"
               fontWeight="600"
@@ -1588,19 +1865,19 @@ export function InteractiveTelemetryChart({
                 strokeLinejoin: "round",
               }}
             >
-              {formatExactPointValue(validSec[0])}
+              {formatExactPointValue(validSec[validIndices[0]])}
             </text>
           ) : (
             secDotPts.map((pt, i) => {
               const rawIdx = secDotIndices[i];
               const lbl = secLabels[i];
-              const isHovered = hoverIdx === rawIdx;
+              const isFocused = activeIdx === rawIdx;
               return (
                 <g key={`sec-pt-${rawIdx}`} className={skipAnim ? "" : "telemetry-dot-reveal"}>
                   <circle
                     cx={pt.x}
                     cy={pt.y}
-                    r={isHovered ? "3.6" : "2.3"}
+                    r={isFocused ? "3.6" : "2.3"}
                     fill="var(--surface)"
                     stroke={secondaryColor}
                     strokeWidth="1.5"
@@ -1610,10 +1887,10 @@ export function InteractiveTelemetryChart({
                       x={lbl.x}
                       y={lbl.y}
                       textAnchor="middle"
-                      fontSize={isHovered ? "10.5" : "9.2"}
-                      fontWeight={isHovered ? "700" : "600"}
+                      fontSize={isFocused ? "10.5" : "9.2"}
+                      fontWeight={isFocused ? "700" : "600"}
                       fill={secondaryColor}
-                      fillOpacity={isHovered ? 1 : 0.88}
+                      fillOpacity={isFocused ? 1 : 0.88}
                       className="mono"
                       style={{
                         paintOrder: "stroke",
@@ -1630,18 +1907,18 @@ export function InteractiveTelemetryChart({
             })
           ))}
 
-        {/* Primary Curve Plotted Keypoint Dots + Exact Numeric Value on Every Single Plotted Dot */}
+        {/* Primary Curve Plotted Keypoint Dots + Permanent Exact Numeric Values */}
         {priDotPts.map((pt, i) => {
           const rawIdx = priDotIndices[i];
           const lbl = priLabels[i];
-          const isHovered = hoverIdx === rawIdx;
+          const isFocused = activeIdx === rawIdx;
           return (
             <g key={`pri-pt-${rawIdx}`} className={skipAnim ? "" : "telemetry-dot-reveal"}>
               <circle
                 cx={pt.x}
                 cy={pt.y}
-                r={isHovered ? "4.1" : "2.5"}
-                fill={isHovered ? color : "var(--surface)"}
+                r={isFocused ? "4.1" : "2.5"}
+                fill={isFocused ? color : "var(--surface)"}
                 stroke={color}
                 strokeWidth="1.65"
               />
@@ -1650,10 +1927,10 @@ export function InteractiveTelemetryChart({
                   x={lbl.x}
                   y={lbl.y}
                   textAnchor="middle"
-                  fontSize={isHovered ? "11" : "9.8"}
-                  fontWeight={isHovered ? "700" : "600"}
-                  fill={isHovered ? color : "var(--text-main)"}
-                  fillOpacity={isHovered ? 1 : 0.94}
+                  fontSize={isFocused ? "11" : "9.8"}
+                  fontWeight={isFocused ? "700" : "600"}
+                  fill={isFocused ? color : "var(--text-main)"}
+                  fillOpacity={isFocused ? 1 : 0.94}
                   className="mono"
                   style={{
                     paintOrder: "stroke",
@@ -1669,23 +1946,23 @@ export function InteractiveTelemetryChart({
           );
         })}
 
-        {/* Interactive Crosshair & Dual-Channel Focus Ring (100% Per-Sample Resolution) */}
-        {hoverIdx !== null && priPts[hoverIdx] && (
+        {/* Interactive Crosshair & Click-Locked Focus Marker */}
+        {activeIdx !== null && priPts[activeIdx] && (
           <g>
             <line
-              x1={priPts[hoverIdx].x}
+              x1={priPts[activeIdx].x}
               y1={padT}
-              x2={priPts[hoverIdx].x}
+              x2={priPts[activeIdx].x}
               y2={padT + plotH}
-              stroke="var(--text-muted)"
-              strokeOpacity="0.55"
-              strokeWidth="1"
+              stroke={isShowingLocked ? "var(--secondary)" : "var(--text-muted)"}
+              strokeOpacity={isShowingLocked ? "0.7" : "0.55"}
+              strokeWidth={isShowingLocked ? "1.25" : "1"}
               strokeDasharray="2 2"
             />
-            {secPts && secPts[hoverIdx] && (
+            {secPts && secPts[activeIdx] && (
               <circle
-                cx={secPts[hoverIdx].x}
-                cy={secPts[hoverIdx].y}
+                cx={secPts[activeIdx].x}
+                cy={secPts[activeIdx].y}
                 r="3.6"
                 fill={secondaryColor}
                 stroke="var(--surface)"
@@ -1693,12 +1970,12 @@ export function InteractiveTelemetryChart({
               />
             )}
             <circle
-              cx={priPts[hoverIdx].x}
-              cy={priPts[hoverIdx].y}
-              r="4.2"
-              fill={color}
+              cx={priPts[activeIdx].x}
+              cy={priPts[activeIdx].y}
+              r={isShowingLocked ? "4.8" : "4.2"}
+              fill={isShowingLocked ? "var(--secondary)" : color}
               stroke="var(--surface)"
-              strokeWidth="1.8"
+              strokeWidth="2"
             />
           </g>
         )}
@@ -2035,14 +2312,31 @@ export function HrvCorridorChart({
 }
 
 /**
- * Dual-Colored GPS Circuit Canvas with Progressive Start-to-Finish Route Trace Animation.
+ * Haversine distance in kilometers between two GPS points.
+ */
+function haversineKm(a: RoutePoint, b: RoutePoint): number {
+  const R = 6371;
+  const dLat = ((b.lat - a.lat) * Math.PI) / 180;
+  const dLon = ((b.lon - a.lon) * Math.PI) / 180;
+  const lat1 = (a.lat * Math.PI) / 180;
+  const lat2 = (b.lat * Math.PI) / 180;
+  const h =
+    Math.sin(dLat * 0.5) * Math.sin(dLat * 0.5) +
+    Math.cos(lat1) * Math.cos(lat2) * Math.sin(dLon * 0.5) * Math.sin(dLon * 0.5);
+  return 2 * R * Math.asin(Math.min(1, Math.sqrt(h)));
+}
+
+/**
+ * Dual-Colored GPS Movement Track with Authentic Cumulative Distance Milestones (ZERO fake 3K/6K/9K!).
  */
 export function GpsRouteCanvas({
   points,
   colorMode,
+  totalDistanceKm,
 }: {
   points: RoutePoint[];
   colorMode: "pace" | "hr";
+  totalDistanceKm?: number;
 }) {
   if (points.length < 2) return null;
   const skipAnim = shouldSkipChartAnimation();
@@ -2071,16 +2365,40 @@ export function GpsRouteCanvas({
   const segColor = (val: number) => {
     const t = (val - mMin) / mSpan;
     if (colorMode === "pace") {
-      return t > 0.66 ? "#4EDEA3" : t > 0.33 ? "#FFB95F" : "#FF5541";
+      return t > 0.66 ? "#3DD69C" : t > 0.33 ? "#E0A150" : "#FF5541";
     }
-    return t > 0.66 ? "#FF5541" : t > 0.33 ? "#FFB95F" : "#4EDEA3";
+    return t > 0.66 ? "#FF5541" : t > 0.33 ? "#E0A150" : "#3DD69C";
   };
 
+  // Compute authentic cumulative distance and place ONLY real completed integer km markers
+  const cumRaw: number[] = [0];
+  for (let i = 1; i < points.length; i++) {
+    cumRaw.push(cumRaw[i - 1] + haversineKm(points[i - 1], points[i]));
+  }
+  const rawTotal = cumRaw[cumRaw.length - 1];
+  const authTotal =
+    typeof totalDistanceKm === "number" && totalDistanceKm > 0.05 ? totalDistanceKm : rawTotal;
+  const scale = rawTotal > 0.01 ? authTotal / rawTotal : 0;
+
+  const milestones: Array<{ pt: Point2D; km: string }> = [];
+  if (authTotal >= 1.1) {
+    const stepKm = authTotal >= 18 ? 3 : authTotal >= 8 ? 2 : 1;
+    let nextKm = stepKm;
+    for (let i = 1; i < points.length && nextKm <= authTotal - 0.12 && milestones.length < 6; i++) {
+      const distHere =
+        scale > 0
+          ? cumRaw[i] * scale
+          : (i / Math.max(1, points.length - 1)) * authTotal;
+      if (distHere >= nextKm) {
+        milestones.push({ pt: mapPt(points[i]), km: `${nextKm}K` });
+        nextKm += stepKm;
+      }
+    }
+  }
+
   const first = mapPt(points[0]);
-  const quarter = mapPt(points[Math.floor(points.length * 0.25)]);
-  const half = mapPt(points[Math.floor(points.length * 0.5)]);
-  const threeQ = mapPt(points[Math.floor(points.length * 0.75)]);
-  const animSig = `${points.length}-${colorMode}-${points[0].lat.toFixed(4)}`;
+  const last = mapPt(points[points.length - 1]);
+  const animSig = `${points.length}-${colorMode}-${points[0].lat.toFixed(4)}-${authTotal.toFixed(2)}`;
 
   return (
     <svg
@@ -2106,7 +2424,7 @@ export function GpsRouteCanvas({
             x2={b.x}
             y2={b.y}
             stroke={segColor(val)}
-            strokeWidth="3.6"
+            strokeWidth="3.4"
             strokeLinecap="round"
             className={skipAnim ? "" : "gps-seg-reveal"}
             style={
@@ -2117,13 +2435,9 @@ export function GpsRouteCanvas({
           />
         );
       })}
-      {[
-        { pt: quarter, km: "3K" },
-        { pt: half, km: "6K" },
-        { pt: threeQ, km: "9K" },
-      ].map((mk, idx) => (
+      {milestones.map((mk, idx) => (
         <g key={idx} className={skipAnim ? "" : "telemetry-dot-reveal"}>
-          <circle cx={mk.pt.x} cy={mk.pt.y} r="7.5" fill="#181920" stroke="#E4E1E6" strokeWidth="1.1" />
+          <circle cx={mk.pt.x} cy={mk.pt.y} r="7.5" fill="#16181F" stroke="#E4E1E6" strokeWidth="1.1" />
           <text
             x={mk.pt.x}
             y={mk.pt.y + 2.8}
@@ -2137,7 +2451,8 @@ export function GpsRouteCanvas({
           </text>
         </g>
       ))}
-      <circle cx={first.x} cy={first.y} r="5.5" fill="#4EDEA3" stroke="#0E0E11" strokeWidth="1.8" />
+      <circle cx={first.x} cy={first.y} r="5.2" fill="#3DD69C" stroke="#0D0E12" strokeWidth="1.8" />
+      <circle cx={last.x} cy={last.y} r="5.2" fill="#FF5541" stroke="#0D0E12" strokeWidth="1.8" />
     </svg>
   );
 }

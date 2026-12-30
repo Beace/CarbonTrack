@@ -114,10 +114,20 @@ pub struct ReadinessFactor {
     pub score: i32,
 }
 
+fn default_true() -> bool {
+    true
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ReadinessTelemetry {
     pub score: i32,
+    #[serde(default = "default_true")]
+    pub has_score: bool,
+    #[serde(default)]
+    pub source_label: String,
+    #[serde(default)]
+    pub sleep_history_nights: i32,
     pub tier_label: String,
     pub headline_advice: String,
     pub is_synthesized_for_fr255: bool,
@@ -158,6 +168,8 @@ pub struct TrainingLoadTelemetry {
     pub low_aerobic_pct: i32,
     pub high_aerobic_pct: i32,
     pub anaerobic_pct: i32,
+    #[serde(default)]
+    pub is_synced_from_device: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -416,6 +428,8 @@ pub struct ActivityItem {
     pub max_hr: i32,
     pub avg_power_w: i32,
     pub elevation_gain_m: i32,
+    #[serde(default)]
+    pub floors_climbed: i32,
     pub cadence_spm: i32,
     pub gct_ms: i32,
     pub gear_name: Option<String>,
@@ -505,6 +519,8 @@ pub struct StructuredWorkoutItem {
     pub load_estimate: i32,
     pub summary: String,
     pub recommended_for_readiness: bool,
+    #[serde(default = "default_true")]
+    pub steps_synced: bool,
     pub steps: Vec<WorkoutStepItem>,
 }
 
@@ -576,6 +592,8 @@ pub struct MetricTrendPoint {
     pub secondary_value: Option<f64>,
     pub goal_value: Option<f64>,
     pub summary_text: String,
+    #[serde(default)]
+    pub is_missing: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -596,6 +614,12 @@ pub struct MetricTrendDataset {
     pub low_value: String,
     pub extra_label: String,
     pub extra_value: String,
+    #[serde(default)]
+    pub valid_days: i32,
+    #[serde(default)]
+    pub total_days: i32,
+    #[serde(default)]
+    pub is_demo_fallback: bool,
     pub points: Vec<MetricTrendPoint>,
 }
 
