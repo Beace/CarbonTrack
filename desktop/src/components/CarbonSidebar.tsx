@@ -2,6 +2,7 @@ import React, { useMemo } from "react";
 import {
   Activity,
   ArrowUpRight,
+  Bot,
   Settings,
   Sparkles,
   TrendingUp,
@@ -89,6 +90,8 @@ export function CarbonSidebar({
   lang,
   activeTab,
   selectedActivityId,
+  agentSessionCount = 0,
+  icloudActive = false,
   avatarLoadError,
   onAvatarError,
   renderSlidingPill,
@@ -102,6 +105,8 @@ export function CarbonSidebar({
   lang: ResolvedLanguage;
   activeTab: WorkspaceTab;
   selectedActivityId: string | null;
+  agentSessionCount?: number;
+  icloudActive?: boolean;
   avatarLoadError: boolean;
   onAvatarError: () => void;
   renderSlidingPill: (
@@ -113,7 +118,7 @@ export function CarbonSidebar({
   onSelectActivity: (activityId: string) => void;
   onOpenCalendarHub: () => void;
   onOpenMetricCockpit: (kind: HomeMetricKind, accentColor: string, unit: string) => void;
-  onOpenPreferences: (section: "design" | "account") => void;
+  onOpenPreferences: (section: "design" | "account" | "ai") => void;
 }) {
   const now = new Date();
   const todayIso = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(
@@ -492,6 +497,13 @@ export function CarbonSidebar({
                 Trophy,
                 tr(lang, "日历", "Cal"),
                 "⌘4",
+              ],
+              [
+                "coach",
+                tr(lang, "AI 教练", "AI Coach"),
+                Bot,
+                agentSessionCount > 0 ? `${agentSessionCount}` : icloudActive ? "iCloud" : "AI",
+                "⌘5",
               ],
             ] as const
           ).map(([id, title, Icon, countBadge, shortcut]) => {

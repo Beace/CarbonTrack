@@ -4,6 +4,7 @@ import {
   ArrowUpRight,
   Award,
   Bike,
+  Bot,
   Calendar,
   Download,
   Dumbbell,
@@ -18,6 +19,11 @@ import {
 import { AnimatePresence, LayoutGroup, motion, useReducedMotion } from "motion/react";
 import {
   ActivityItem,
+  AgentConfig,
+  AgentPresetKind,
+  AgentSession,
+  AgentStorageStatus,
+  AgentTraceStep,
   AppearanceMode,
   DesignPreferences,
   GarminRegion,
@@ -31,15 +37,23 @@ import {
 } from "./types";
 import { localizeText, metricTitle, resolveLanguage, tr } from "./i18n";
 import {
+  cancelAgentRun,
   captureNativeWebviewPng,
+  deleteAgentSession,
   ensureActivityDetails,
   exitAfterCapture,
+  getAgentConfig,
+  getAgentStorageStatus,
   getCaptureConfig,
   getInitialSnapshot,
   getMetricTrend,
+  listAgentSessions,
   logWeight,
+  openAgentStorageFolder,
   renameActivity,
+  runAgentAnalysis,
   saveExportFile,
+  subscribeAgentTraceEvents,
   subscribeGarminSsoEvents,
   subscribePreferencesShortcut,
   syncTelemetry,
@@ -61,6 +75,7 @@ import { CarbonSidebar } from "./components/CarbonSidebar";
 import { MyDayV2 } from "./components/MyDayV2";
 import { StrengthSetsPanel } from "./components/StrengthSetsPanel";
 import { TrainingCalendarV2 } from "./components/TrainingCalendarV2";
+import { AICoachV2 } from "./components/AICoachV2";
 
 const NAV_SPRING = {
   type: "spring" as const,
@@ -151,7 +166,15 @@ export default function App() {
 
   // Modals & Interactive Drawers
   const [showAccountModal, setShowAccountModal] = useState(false);
-  const [settingsInitialSection, setSettingsInitialSection] = useState<"design" | "account">("design");
+  const [settingsInitialSection, setSettingsInitialSection] = useState<"design" | "account" | "ai">("design");
+
+  // Lightweight AI Coach Agent State (Local + iCloud Drive Persisted)
+  const [agentConfig, setAgentConfig] = useState<AgentConfig | null>(null);
+  const [agentStorageStatus, setAgentStorageStatus] = useState<AgentStorageStatus | null>(null);
+  const [agentSessions, setAgentSessions] = useState<AgentSession[]>([]);
+  const [activeAgentSessionId, setActiveAgentSessionId] = useState<string | null>(null);
+  const [liveAgentTraceSteps, setLiveAgentTraceSteps] = useState<AgentTraceStep[]>([]);
+  const [isAgentRunning, setIsAgentRunning] = useState(false);
   const [avatarLoadError, setAvatarLoadError] = useState(false);
   const [landscapeSpec, setLandscapeSpec] = useState<LandscapeChartSpec | null>(null);
   const [posterActivity, setPosterActivity] = useState<ActivityItem | null>(null);
@@ -226,7 +249,36 @@ export default function App() {
         }
       })
       .catch((err) => showToast(String(err)));
+
+    // Load local AI Coach config, iCloud Drive storage status & merged historical sessions
+    Promise.all([getAgentConfig(), getAgentStorageStatus(), listAgentSessions()])
+      .then(([cfg, st, list]) => {
+        setAgentConfig(cfg);
+        setAgentStorageStatus(st);
+        setAgentSessions(list);
+      })
+      .catch(() => {});
   }, [showToast]);
+
+  useEffect(() => {
+    let unlisten: (() => void) | null = null;
+    subscribeAgentTraceEvents(({ step }) => {
+      setLiveAgentTraceSteps((prev) => {
+        const idx = prev.findIndex((s) => s.id === step.id);
+        if (idx >= 0) {
+          const copy = [...prev];
+          copy[idx] = step;
+          return copy;
+        }
+        return [...prev, step];
+      });
+    }).then((u) => {
+      unlisten = u;
+    });
+    return () => {
+      if (unlisten) unlisten();
+    };
+  }, []);
 
   useEffect(() => {
     if (!snapshot || captureStartedRef.current) return;
@@ -304,7 +356,21 @@ export default function App() {
         await wait(520);
         await captureNativeWebviewPng(`${dir}/v2_live_04_calendar_dark.png`);
 
-        // 5. My Day V2 (Light Mode)
+        // 5. AI Coach Agent Workspace (Dark)
+        document.documentElement.setAttribute("data-theme", "dark");
+        setActiveTab("coach");
+        await wait(520);
+        await captureNativeWebviewPng(`${dir}/v2_live_06_ai_coach_dark.png`);
+
+        // 6. Preferences -> AI & Storage (Frosted Glass Dark)
+        setSettingsInitialSection("ai");
+        setShowAccountModal(true);
+        await wait(520);
+        await captureNativeWebviewPng(`${dir}/v2_live_07_ai_settings_frosted.png`);
+        setShowAccountModal(false);
+        await wait(300);
+
+        // 7. My Day V2 (Light Mode)
         document.documentElement.setAttribute("data-theme", "light");
         setActiveTab("today");
         await wait(520);
@@ -579,6 +645,10 @@ export default function App() {
         e.preventDefault();
         setNavViaKeyboard(true);
         setActiveTab("hub");
+      } else if (e.key === "5" || e.key.toLowerCase() === "j") {
+        e.preventDefault();
+        setNavViaKeyboard(true);
+        setActiveTab("coach");
       } else if (e.key.toLowerCase() === "r") {
         e.preventDefault();
         handleSync();
@@ -821,6 +891,8 @@ export default function App() {
             lang={lang}
             activeTab={activeTab}
             selectedActivityId={selectedActivity?.id ?? selectedActivityId}
+            agentSessionCount={agentSessions.length}
+            icloudActive={agentStorageStatus?.activeBackend === "icloud"}
             avatarLoadError={avatarLoadError}
             onAvatarError={() => setAvatarLoadError(true)}
             renderSlidingPill={renderSlidingPill}
@@ -863,7 +935,9 @@ export default function App() {
                     ? tr(lang, "运动记录", "Activities")
                     : activeTab === "trends"
                     ? tr(lang, "体能趋势", "Trends")
-                    : tr(lang, "训练计划", "Training")}
+                    : activeTab === "hub"
+                    ? tr(lang, "训练计划", "Training")
+                    : tr(lang, "AI 教练", "AI Coach")}
                 </h1>
                 <span className="text-[12px]" style={{ color: "var(--text-sub)" }}>
                   {localizeText(snapshot.dateHeaderText, lang)}
@@ -882,41 +956,64 @@ export default function App() {
                 )}
               </div>
 
-              <div
-                className="flex items-center gap-2 pl-3 pr-1 py-1 rounded-full border"
-                style={{ background: "var(--surface)", borderColor: "var(--outline)" }}
-              >
-                <span
-                  className="text-[11px] mono flex items-center gap-1.5 select-none"
-                  style={{ color: "var(--text-sub)" }}
+              <div className="flex items-center gap-2">
+                {activeTab !== "coach" && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setNavViaKeyboard(false);
+                      setActiveTab("coach");
+                    }}
+                    title={tr(lang, "打开 AI 教练分析 (⌘5 / ⌘J)", "Open AI Coach Analysis (⌘5)")}
+                    className="px-3 py-1 rounded-full border text-[11.5px] font-medium flex items-center gap-1.5 cursor-pointer carbon-press"
+                    style={{
+                      background: "var(--surface)",
+                      borderColor: "rgba(61, 214, 156, 0.34)",
+                      color: "var(--secondary)",
+                    }}
+                  >
+                    <Bot className="w-3.5 h-3.5" />
+                    <span>{tr(lang, "AI 分析", "AI Analyze")}</span>
+                    <span className="mono text-[10px] opacity-70">⌘5</span>
+                  </button>
+                )}
+
+                <div
+                  className="flex items-center gap-2 pl-3 pr-1 py-1 rounded-full border"
+                  style={{ background: "var(--surface)", borderColor: "var(--outline)" }}
                 >
                   <span
-                    className={`w-1.5 h-1.5 rounded-full shrink-0 ${isSyncing ? "animate-pulse" : ""}`}
+                    className="text-[11px] mono flex items-center gap-1.5 select-none"
+                    style={{ color: "var(--text-sub)" }}
+                  >
+                    <span
+                      className={`w-1.5 h-1.5 rounded-full shrink-0 ${isSyncing ? "animate-pulse" : ""}`}
+                      style={{
+                        background: snapshot.isConnected ? "var(--secondary)" : "var(--tertiary)",
+                      }}
+                    />
+                    <span>{latestSyncLabel}</span>
+                    {snapshot.isConnected && (
+                      <span className="opacity-60">· {regionDomain}</span>
+                    )}
+                  </span>
+                  <span className="w-[1px] h-3.5" style={{ background: "var(--outline)" }} />
+                  <button
+                    type="button"
+                    onClick={handleSync}
+                    disabled={isSyncing}
+                    title={tr(lang, "立即同步佳明数据 (⌘R)", "Sync Garmin Data (⌘R)")}
+                    className="px-2.5 py-0.5 rounded-full font-medium text-[11.5px] flex items-center gap-1.5 cursor-pointer carbon-press disabled:opacity-60"
                     style={{
-                      background: snapshot.isConnected ? "var(--secondary)" : "var(--tertiary)",
+                      background: "var(--surface-hi)",
+                      color: "var(--text-main)",
                     }}
-                  />
-                  <span>{latestSyncLabel}</span>
-                  {snapshot.isConnected && (
-                    <span className="opacity-60">· {regionDomain}</span>
-                  )}
-                </span>
-                <span className="w-[1px] h-3.5" style={{ background: "var(--outline)" }} />
-                <button
-                  type="button"
-                  onClick={handleSync}
-                  disabled={isSyncing}
-                  title={tr(lang, "立即同步佳明数据 (⌘R)", "Sync Garmin Data (⌘R)")}
-                  className="px-2.5 py-0.5 rounded-full font-medium text-[11.5px] flex items-center gap-1.5 cursor-pointer carbon-press disabled:opacity-60"
-                  style={{
-                    background: "var(--surface-hi)",
-                    color: "var(--text-main)",
-                  }}
-                >
-                  <RefreshCw className={`w-3 h-3 ${isSyncing ? "animate-spin" : ""}`} style={{ color: "var(--secondary)" }} />
-                  <span>{tr(lang, "同步", "Sync")}</span>
-                  <span className="mono text-[10px]" style={{ color: "var(--text-muted)" }}>⌘R</span>
-                </button>
+                  >
+                    <RefreshCw className={`w-3 h-3 ${isSyncing ? "animate-spin" : ""}`} style={{ color: "var(--secondary)" }} />
+                    <span>{tr(lang, "同步", "Sync")}</span>
+                    <span className="mono text-[10px]" style={{ color: "var(--text-muted)" }}>⌘R</span>
+                  </button>
+                </div>
               </div>
             </header>
 
@@ -3436,6 +3533,88 @@ export default function App() {
                 )}
               </main>
             )}
+
+            {/* ==================== WORKSPACE 5: LIGHTWEIGHT AI COACH AGENT (LOCAL + ICLOUD) ==================== */}
+            {activeTab === "coach" && (
+              <AICoachV2
+                snapshot={snapshot}
+                lang={lang}
+                padClass={padClass}
+                cardPad={cardPad}
+                enterCls={enterCls}
+                config={agentConfig}
+                storageStatus={agentStorageStatus}
+                sessions={agentSessions}
+                activeSessionId={activeAgentSessionId}
+                liveTraceSteps={liveAgentTraceSteps}
+                isRunning={isAgentRunning}
+                focusActivityId={selectedActivity?.id ?? null}
+                onSelectSession={(id) => setActiveAgentSessionId(id)}
+                onNewSession={() => {
+                  setActiveAgentSessionId(null);
+                  setLiveAgentTraceSteps([]);
+                }}
+                onDeleteSession={async (id) => {
+                  await deleteAgentSession(id);
+                  setAgentSessions((prev) => prev.filter((s) => s.id !== id));
+                  if (activeAgentSessionId === id) setActiveAgentSessionId(null);
+                  const st = await getAgentStorageStatus().catch(() => null);
+                  if (st) setAgentStorageStatus(st);
+                  showToast(tr(lang, "已删除该条 AI 分析记录", "Analysis session deleted"));
+                }}
+                onRunAnalysis={async (params) => {
+                  setIsAgentRunning(true);
+                  setLiveAgentTraceSteps([]);
+                  try {
+                    const updated = await runAgentAnalysis({
+                      sessionId: params.sessionId,
+                      preset: params.preset as AgentPresetKind,
+                      prompt: params.prompt,
+                      startDate: params.startDate,
+                      endDate: params.endDate,
+                      rangeLabel: params.rangeLabel,
+                      lang,
+                      focusActivityId: selectedActivity?.id ?? null,
+                    });
+                    setAgentSessions((prev) => [
+                      updated,
+                      ...prev.filter((s) => s.id !== updated.id),
+                    ]);
+                    setActiveAgentSessionId(updated.id);
+                    const st = await getAgentStorageStatus().catch(() => null);
+                    if (st) setAgentStorageStatus(st);
+                    showToast(
+                      updated.storageBackend === "icloud"
+                        ? tr(lang, "AI 分析已完成并同步至 iCloud Drive", "Analysis saved & synced to iCloud Drive")
+                        : tr(lang, "AI 分析已完成并保存在本机", "Analysis saved locally")
+                    );
+                  } catch (e) {
+                    showToast(String(e));
+                  } finally {
+                    setIsAgentRunning(false);
+                    setLiveAgentTraceSteps([]);
+                  }
+                }}
+                onCancelRun={async () => {
+                  await cancelAgentRun();
+                  setIsAgentRunning(false);
+                  showToast(tr(lang, "已停止本次 AI 分析", "AI analysis stopped"));
+                }}
+                onOpenAiSettings={() => {
+                  setSettingsInitialSection("ai");
+                  setShowAccountModal(true);
+                }}
+                onOpenStorageFolder={async () => {
+                  const dir = await openAgentStorageFolder();
+                  showToast(tr(lang, `已在 Finder 中打开：${dir}`, `Opened ${dir}`));
+                }}
+                onJumpToCalendar={() => {
+                  setHubSubTab("calendar");
+                  setActiveTab("hub");
+                }}
+                onToast={showToast}
+              />
+            )}
           </div>
         </div>
         </div>
@@ -3480,8 +3659,8 @@ export default function App() {
           )}
         </AnimatePresence>
 
-        <AnimatePresence>
-          {showAccountModal && (
+        {isCaptureMode ? (
+          showAccountModal && (
             <GarminAccountModal
               key="settings-modal"
               snapshot={snapshot}
@@ -3495,6 +3674,13 @@ export default function App() {
               ssoError={ssoError}
               authOverlayActive={authOverlayPhase.kind !== "idle"}
               initialSection={settingsInitialSection}
+              agentConfig={agentConfig}
+              agentStorageStatus={agentStorageStatus}
+              onAgentConfigSaved={(cfg, st) => {
+                setAgentConfig(cfg);
+                setAgentStorageStatus(st);
+                listAgentSessions().then(setAgentSessions).catch(() => {});
+              }}
               onSelectSsoRegion={(r) => {
                 pendingSsoRegionRef.current = r;
               }}
@@ -3514,8 +3700,52 @@ export default function App() {
               onSnapshotUpdated={(next) => setSnapshot(next)}
               onClose={() => setShowAccountModal(false)}
             />
-          )}
-        </AnimatePresence>
+          )
+        ) : (
+          <AnimatePresence>
+            {showAccountModal && (
+              <GarminAccountModal
+                key="settings-modal"
+                snapshot={snapshot}
+                langMode={langMode}
+                resolvedLang={lang}
+                appearanceMode={appearanceMode}
+                designPrefs={designPrefs}
+                isDarkResolved={isDarkResolved}
+                reducedMotion={reducedMotion}
+                ssoStatus={ssoStatus}
+                ssoError={ssoError}
+                authOverlayActive={authOverlayPhase.kind !== "idle"}
+                initialSection={settingsInitialSection}
+                agentConfig={agentConfig}
+                agentStorageStatus={agentStorageStatus}
+                onAgentConfigSaved={(cfg, st) => {
+                  setAgentConfig(cfg);
+                  setAgentStorageStatus(st);
+                  listAgentSessions().then(setAgentSessions).catch(() => {});
+                }}
+                onSelectSsoRegion={(r) => {
+                  pendingSsoRegionRef.current = r;
+                }}
+                onRunManagedAuthFlow={runManagedAuthFlow}
+                onChangeLangMode={(m) => {
+                  setLangMode(m);
+                  localStorage.setItem("carbontrack.lang_mode", m);
+                }}
+                onChangeAppearance={(a) => {
+                  setAppearanceMode(a);
+                  localStorage.setItem("carbontrack.appearance_mode", a);
+                }}
+                onChangeDesignPrefs={(next) => {
+                  setDesignPrefs(next);
+                  localStorage.setItem("carbontrack.design_prefs", JSON.stringify(next));
+                }}
+                onSnapshotUpdated={(next) => setSnapshot(next)}
+                onClose={() => setShowAccountModal(false)}
+              />
+            )}
+          </AnimatePresence>
+        )}
 
         {/* Full-Viewport Smoked Obsidian Garmin Post-Login Authorization & Telemetry Sync HUD */}
         <AnimatePresence>

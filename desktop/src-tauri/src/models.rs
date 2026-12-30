@@ -629,3 +629,125 @@ pub struct PersistedHistoryCache {
     pub daily_summaries: HashMap<String, serde_json::Value>,
     pub datasets: HashMap<String, MetricTrendDataset>,
 }
+
+// ==================== LIGHTWEIGHT AI COACH AGENT & LOCAL / ICLOUD STORAGE ====================
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AgentConfig {
+    pub provider: String, // "openai" | "deepseek" | "anthropic" | "gemini" | "ollama" | "custom"
+    pub api_key: String,  // Strictly stored locally (0600), NEVER synced to iCloud
+    pub base_url: String,
+    pub model: String,
+    pub storage_mode: String, // "auto_icloud" | "local_only"
+    #[serde(default)]
+    pub custom_persona: Option<String>,
+}
+
+impl Default for AgentConfig {
+    fn default() -> Self {
+        Self {
+            provider: "deepseek".into(),
+            api_key: String::new(),
+            base_url: "https://api.deepseek.com/v1".into(),
+            model: "deepseek-chat".into(),
+            storage_mode: "auto_icloud".into(),
+            custom_persona: None,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AgentStorageStatus {
+    pub icloud_available: bool,
+    pub active_backend: String, // "icloud" | "local"
+    pub active_dir: String,
+    pub local_dir: String,
+    pub icloud_dir: Option<String>,
+    pub session_count: usize,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AgentTraceStep {
+    pub id: String,
+    pub kind: String, // "tool_call" | "synthesis" | "plan_extract" | "fallback" | "error"
+    pub title: String,
+    #[serde(default)]
+    pub tool_name: Option<String>,
+    pub args_summary: String,
+    pub output_summary: String,
+    #[serde(default)]
+    pub raw_payload: Option<String>,
+    pub duration_ms: u64,
+    pub status: String, // "running" | "done" | "error"
+    pub timestamp_iso: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AgentProposedWorkout {
+    pub iso_date: String,
+    pub title: String,
+    pub sport: String,
+    pub duration_text: String,
+    pub target_intensity: String,
+    pub rationale: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AgentMessage {
+    pub id: String,
+    pub role: String, // "user" | "assistant"
+    pub content: String,
+    pub created_at_iso: String,
+    #[serde(default)]
+    pub trace_steps: Vec<AgentTraceStep>,
+    #[serde(default)]
+    pub proposed_plan: Vec<AgentProposedWorkout>,
+    #[serde(default)]
+    pub provider_model: Option<String>,
+    #[serde(default)]
+    pub duration_ms: Option<u64>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AgentSession {
+    pub id: String,
+    pub title: String,
+    pub preset: String, // "health_check" | "training_plan" | "period_compare" | "performance_review" | "custom"
+    pub start_date: String,
+    pub end_date: String,
+    pub range_label: String,
+    pub created_at_iso: String,
+    pub updated_at_iso: String,
+    pub storage_backend: String, // "icloud" | "local"
+    #[serde(default)]
+    pub report_file_path: Option<String>,
+    pub messages: Vec<AgentMessage>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AgentRunRequest {
+    pub session_id: Option<String>,
+    pub preset: String,
+    pub prompt: String,
+    pub start_date: String,
+    pub end_date: String,
+    pub range_label: String,
+    pub lang: String,
+    #[serde(default)]
+    pub focus_activity_id: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AgentConnectionTestResult {
+    pub ok: bool,
+    pub latency_ms: u64,
+    pub message: String,
+}

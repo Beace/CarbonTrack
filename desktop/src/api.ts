@@ -1,7 +1,19 @@
 import { invoke } from "@tauri-apps/api/core";
 import { listen, UnlistenFn } from "@tauri-apps/api/event";
 import { save } from "@tauri-apps/plugin-dialog";
-import { GarminRegion, HomeMetricKind, MetricTimeRange, MetricTrendDataset, TelemetrySnapshot } from "./types";
+import {
+  AgentConfig,
+  AgentConnectionTestResult,
+  AgentRunRequest,
+  AgentSession,
+  AgentStorageStatus,
+  AgentTraceStep,
+  GarminRegion,
+  HomeMetricKind,
+  MetricTimeRange,
+  MetricTrendDataset,
+  TelemetrySnapshot,
+} from "./types";
 
 export function isTauriRuntime(): boolean {
   return typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
@@ -171,5 +183,54 @@ export async function captureNativeWebviewPng(path: string): Promise<void> {
 export async function exitAfterCapture(): Promise<void> {
   if (!isTauriRuntime()) return;
   await invoke("exit_after_capture");
+}
+
+// ==================== LIGHTWEIGHT AI COACH AGENT API ====================
+
+export async function getAgentConfig(): Promise<AgentConfig> {
+  return await invoke<AgentConfig>("get_agent_config");
+}
+
+export async function saveAgentConfig(config: AgentConfig): Promise<AgentStorageStatus> {
+  return await invoke<AgentStorageStatus>("save_agent_config", { config });
+}
+
+export async function getAgentStorageStatus(): Promise<AgentStorageStatus> {
+  return await invoke<AgentStorageStatus>("get_agent_storage_status");
+}
+
+export async function testAgentConnection(
+  config: AgentConfig
+): Promise<AgentConnectionTestResult> {
+  return await invoke<AgentConnectionTestResult>("test_agent_connection", { config });
+}
+
+export async function listAgentSessions(): Promise<AgentSession[]> {
+  return await invoke<AgentSession[]>("list_agent_sessions");
+}
+
+export async function deleteAgentSession(sessionId: string): Promise<void> {
+  await invoke("delete_agent_session", { sessionId });
+}
+
+export async function runAgentAnalysis(request: AgentRunRequest): Promise<AgentSession> {
+  return await invoke<AgentSession>("run_agent_analysis", { request });
+}
+
+export async function cancelAgentRun(): Promise<void> {
+  await invoke("cancel_agent_run");
+}
+
+export async function openAgentStorageFolder(): Promise<string> {
+  return await invoke<string>("open_agent_storage_folder");
+}
+
+export async function subscribeAgentTraceEvents(
+  onTrace: (payload: { sessionId: string; step: AgentTraceStep }) => void
+): Promise<UnlistenFn | null> {
+  if (!isTauriRuntime()) return null;
+  return await listen<{ sessionId: string; step: AgentTraceStep }>("agent-trace-event", (e) =>
+    onTrace(e.payload)
+  );
 }
 

@@ -1,3 +1,4 @@
+pub mod agent;
 pub mod demo;
 pub mod garmin;
 pub mod models;
@@ -24,6 +25,7 @@ pub struct AppState {
     pub session: Mutex<Option<GarminSession>>,
     pub snapshot: Mutex<TelemetrySnapshot>,
     pub history_cache: Mutex<PersistedHistoryCache>,
+    pub agent_cancel: Arc<AtomicBool>,
 }
 
 impl AppState {
@@ -804,6 +806,103 @@ async fn save_binary_or_text_file(path: String, base64_data: Option<String>, tex
 }
 
 #[tauri::command]
+async fn get_agent_config(state: State<'_, Arc<AppState>>) -> Result<AgentConfig, String> {
+    Ok(agent::load_agent_config(&state.data_dir))
+}
+
+#[tauri::command]
+async fn save_agent_config(
+    state: State<'_, Arc<AppState>>,
+    config: AgentConfig,
+) -> Result<AgentStorageStatus, String> {
+    agent::save_agent_config(&state.data_dir, &config)?;
+    Ok(agent::resolve_storage_status(&state.data_dir, &config))
+}
+
+#[tauri::command]
+async fn get_agent_storage_status(
+    state: State<'_, Arc<AppState>>,
+) -> Result<AgentStorageStatus, String> {
+    let cfg = agent::load_agent_config(&state.data_dir);
+    Ok(agent::resolve_storage_status(&state.data_dir, &cfg))
+}
+
+#[tauri::command]
+async fn test_agent_connection(
+    state: State<'_, Arc<AppState>>,
+    config: AgentConfig,
+) -> Result<AgentConnectionTestResult, String> {
+    Ok(agent::test_connection(&state.client, &config).await)
+}
+
+#[tauri::command]
+async fn list_agent_sessions(
+    state: State<'_, Arc<AppState>>,
+) -> Result<Vec<AgentSession>, String> {
+    let cfg = agent::load_agent_config(&state.data_dir);
+    Ok(agent::list_agent_sessions(&state.data_dir, &cfg))
+}
+
+#[tauri::command]
+async fn delete_agent_session(
+    state: State<'_, Arc<AppState>>,
+    session_id: String,
+) -> Result<(), String> {
+    agent::delete_agent_session(&state.data_dir, &session_id)
+}
+
+#[tauri::command]
+async fn cancel_agent_run(state: State<'_, Arc<AppState>>) -> Result<(), String> {
+    state.agent_cancel.store(true, Ordering::SeqCst);
+    Ok(())
+}
+
+#[tauri::command]
+async fn open_agent_storage_folder(state: State<'_, Arc<AppState>>) -> Result<String, String> {
+    let cfg = agent::load_agent_config(&state.data_dir);
+    let status = agent::resolve_storage_status(&state.data_dir, &cfg);
+    let target = PathBuf::from(&status.active_dir);
+    let _ = fs::create_dir_all(&target);
+    #[cfg(target_os = "macos")]
+    {
+        let _ = std::process::Command::new("open").arg(&target).spawn();
+    }
+    Ok(status.active_dir)
+}
+
+#[tauri::command]
+async fn run_agent_analysis(
+    app: AppHandle,
+    state: State<'_, Arc<AppState>>,
+    request: AgentRunRequest,
+) -> Result<AgentSession, String> {
+    state.agent_cancel.store(false, Ordering::SeqCst);
+    let cfg = agent::load_agent_config(&state.data_dir);
+    let snap = state.snapshot.lock().await.clone();
+    let cache = state.history_cache.lock().await.clone();
+    let existing = request.session_id.as_deref().and_then(|sid| {
+        agent::list_agent_sessions(&state.data_dir, &cfg)
+            .into_iter()
+            .find(|s| s.id == sid)
+    });
+
+    let mut session = agent::run_agent_turn(
+        &app,
+        &state.client,
+        &cfg,
+        &snap,
+        &cache,
+        existing,
+        &request,
+        &state.agent_cancel,
+    )
+    .await?;
+
+    agent::persist_agent_session(&state.data_dir, &cfg, &mut session)?;
+    Ok(session)
+}
+
+#[tauri::command]
 fn get_capture_config() -> Option<String> {
     std::env::var("CARBONTRACK_CAPTURE_DIR")
         .ok()
@@ -944,6 +1043,7 @@ pub fn run() {
                 session: Mutex::new(saved_session),
                 snapshot: Mutex::new(saved_snapshot),
                 history_cache: Mutex::new(saved_history),
+                agent_cancel: Arc::new(AtomicBool::new(false)),
             });
             app.manage(state.clone());
 
@@ -1008,6 +1108,15 @@ pub fn run() {
             get_capture_config,
             capture_native_webview_png,
             exit_after_capture,
+            get_agent_config,
+            save_agent_config,
+            get_agent_storage_status,
+            test_agent_connection,
+            list_agent_sessions,
+            delete_agent_session,
+            cancel_agent_run,
+            open_agent_storage_folder,
+            run_agent_analysis,
         ])
         .run(tauri::generate_context!())
         .expect("error while running CarbonTrack Desktop");

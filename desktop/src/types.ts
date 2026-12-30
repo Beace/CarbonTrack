@@ -4,7 +4,7 @@ export type ResolvedLanguage = "zh" | "en";
 export type AppearanceMode = "system" | "dark" | "light";
 export type LayoutDensity = "spacious" | "compact";
 export type MotionPreference = "fluid" | "reduced";
-export type WorkspaceTab = "today" | "activities" | "trends" | "hub";
+export type WorkspaceTab = "today" | "activities" | "trends" | "hub" | "coach";
 
 export interface DesignPreferences {
   density: LayoutDensity;
@@ -482,4 +482,97 @@ export interface LandscapeChartSpec {
     secondaryLegend?: string;
     averageValue?: number;
   };
+}
+
+// ==================== LIGHTWEIGHT AI COACH AGENT ====================
+
+export type AiProviderKind = "openai" | "deepseek" | "anthropic" | "gemini" | "ollama" | "custom";
+export type AgentStorageMode = "auto_icloud" | "local_only";
+export type AgentPresetKind =
+  | "health_check"
+  | "training_plan"
+  | "period_compare"
+  | "performance_review"
+  | "custom";
+
+export interface AgentConfig {
+  provider: AiProviderKind | string;
+  apiKey: string;
+  baseUrl: string;
+  model: string;
+  storageMode: AgentStorageMode | string;
+  customPersona?: string | null;
+}
+
+export interface AgentStorageStatus {
+  icloudAvailable: boolean;
+  activeBackend: "icloud" | "local" | string;
+  activeDir: string;
+  localDir: string;
+  icloudDir?: string | null;
+  sessionCount: number;
+}
+
+export interface AgentTraceStep {
+  id: string;
+  kind: "tool_call" | "synthesis" | "plan_extract" | "fallback" | "error" | string;
+  title: string;
+  toolName?: string | null;
+  argsSummary: string;
+  outputSummary: string;
+  rawPayload?: string | null;
+  durationMs: number;
+  status: "running" | "done" | "error" | string;
+  timestampIso: string;
+}
+
+export interface AgentProposedWorkout {
+  isoDate: string;
+  title: string;
+  sport: string;
+  durationText: string;
+  targetIntensity: string;
+  rationale: string;
+}
+
+export interface AgentMessage {
+  id: string;
+  role: "user" | "assistant" | string;
+  content: string;
+  createdAtIso: string;
+  traceSteps: AgentTraceStep[];
+  proposedPlan: AgentProposedWorkout[];
+  providerModel?: string | null;
+  durationMs?: number | null;
+}
+
+export interface AgentSession {
+  id: string;
+  title: string;
+  preset: AgentPresetKind | string;
+  startDate: string;
+  endDate: string;
+  rangeLabel: string;
+  createdAtIso: string;
+  updatedAtIso: string;
+  storageBackend: "icloud" | "local" | string;
+  reportFilePath?: string | null;
+  messages: AgentMessage[];
+}
+
+export interface AgentRunRequest {
+  sessionId: string | null;
+  preset: AgentPresetKind | string;
+  prompt: string;
+  startDate: string;
+  endDate: string;
+  rangeLabel: string;
+  lang: ResolvedLanguage;
+  focusActivityId?: string | null;
+}
+
+export interface AgentConnectionTestResult {
+  ok: boolean;
+  latencyMs: number;
+  message: string;
 }

@@ -1,8 +1,10 @@
 import React, { useEffect, useRef, useState } from "react";
-import { Globe, KeyRound, LogOut, Maximize, Minimize, Palette, ShieldCheck, Sliders, Ticket, UserCheck, X } from "lucide-react";
+import { Bot, Check, Cloud, Eye, EyeOff, FolderOpen, Globe, HardDrive, KeyRound, Loader2, LogOut, Maximize, Minimize, Palette, ShieldCheck, Sliders, Ticket, UserCheck, X } from "lucide-react";
 import { LayoutGroup, motion } from "motion/react";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import {
+  AgentConfig,
+  AgentStorageStatus,
   AppearanceMode,
   DesignPreferences,
   GarminRegion,
@@ -22,8 +24,11 @@ import {
   disconnectGarmin,
   getMetricTrend,
   isTauriRuntime,
+  openAgentStorageFolder,
   openGarminSsoWindow,
+  saveAgentConfig,
   syncTelemetry,
+  testAgentConnection,
 } from "../api";
 import { InteractiveTelemetryChart } from "./TelemetryCharts";
 
@@ -434,6 +439,20 @@ export interface ManagedAuthFlowRequest {
   operation: () => Promise<TelemetrySnapshot>;
 }
 
+const AI_PROVIDER_PRESETS: Array<{
+  id: string;
+  label: string;
+  baseUrl: string;
+  model: string;
+}> = [
+  { id: "deepseek", label: "DeepSeek", baseUrl: "https://api.deepseek.com/v1", model: "deepseek-chat" },
+  { id: "openai", label: "OpenAI", baseUrl: "https://api.openai.com/v1", model: "gpt-4o-mini" },
+  { id: "anthropic", label: "Claude", baseUrl: "https://api.anthropic.com/v1", model: "claude-3-7-sonnet-latest" },
+  { id: "gemini", label: "Gemini", baseUrl: "https://generativelanguage.googleapis.com/v1beta", model: "gemini-2.5-flash" },
+  { id: "ollama", label: "Ollama 本地", baseUrl: "http://localhost:11434/v1", model: "qwen2.5:14b" },
+  { id: "custom", label: "自定义兼容", baseUrl: "https://api.openai.com/v1", model: "gpt-4o-mini" },
+];
+
 export function GarminAccountModal({
   snapshot,
   langMode,
@@ -446,6 +465,9 @@ export function GarminAccountModal({
   ssoError,
   authOverlayActive = false,
   initialSection = "design",
+  agentConfig,
+  agentStorageStatus,
+  onAgentConfigSaved,
   onSelectSsoRegion,
   onRunManagedAuthFlow,
   onChangeLangMode,
@@ -464,7 +486,10 @@ export function GarminAccountModal({
   ssoStatus: string | null;
   ssoError?: string | null;
   authOverlayActive?: boolean;
-  initialSection?: "design" | "account";
+  initialSection?: "design" | "account" | "ai";
+  agentConfig?: AgentConfig | null;
+  agentStorageStatus?: AgentStorageStatus | null;
+  onAgentConfigSaved?: (cfg: AgentConfig, status: AgentStorageStatus) => void;
   onSelectSsoRegion?: (r: GarminRegion) => void;
   onRunManagedAuthFlow?: (req: ManagedAuthFlowRequest) => Promise<void>;
   onChangeLangMode: (m: LanguageMode) => void;
@@ -473,13 +498,33 @@ export function GarminAccountModal({
   onSnapshotUpdated: (s: TelemetrySnapshot) => void;
   onClose: () => void;
 }) {
-  const [section, setSection] = useState<"design" | "account">(initialSection);
+  const [section, setSection] = useState<"design" | "account" | "ai">(initialSection);
   const [region, setRegion] = useState<GarminRegion>(snapshot.region || "china");
   const [authTab, setAuthTab] = useState<"sso" | "ticket" | "apikey" | "bearer">("sso");
   const [inputVal, setInputVal] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [avatarFailed, setAvatarFailed] = useState(false);
+
+  // AI Coach & iCloud Storage Config Draft State
+  const [aiDraft, setAiDraft] = useState<AgentConfig>(() =>
+    agentConfig || {
+      provider: "deepseek",
+      apiKey: "",
+      baseUrl: "https://api.deepseek.com/v1",
+      model: "deepseek-chat",
+      storageMode: "auto_icloud",
+      customPersona: "",
+    }
+  );
+  const [showApiKey, setShowApiKey] = useState(false);
+  const [aiTesting, setAiTesting] = useState(false);
+  const [aiSaving, setAiSaving] = useState(false);
+  const [aiTestResult, setAiTestResult] = useState<{ ok: boolean; msg: string } | null>(null);
+
+  useEffect(() => {
+    if (agentConfig) setAiDraft(agentConfig);
+  }, [agentConfig]);
 
   useEffect(() => {
     setAvatarFailed(false);
@@ -650,15 +695,16 @@ export function GarminAccountModal({
           </button>
         </div>
 
-        {/* Top Sliding Section Switcher: Design & Language vs Garmin Account */}
+        {/* Top Sliding 3-Section Switcher: Design, Garmin Account, AI Coach & iCloud Storage */}
         <div
-          className="grid grid-cols-2 gap-1.5 p-1 rounded-xl border"
+          className="grid grid-cols-3 gap-1.5 p-1 rounded-xl border"
           style={{ background: "var(--bg-subpanel)", borderColor: "var(--outline)" }}
         >
           {(
             [
-              ["design", tr(resolvedLang, "界面、语言与设计", "Appearance, Language & Design"), Palette],
-              ["account", tr(resolvedLang, "佳明双区账号连接", "Garmin Account & SSO"), UserCheck],
+              ["design", tr(resolvedLang, "界面与设计", "Design"), Palette],
+              ["account", tr(resolvedLang, "佳明账号", "Garmin"), UserCheck],
+              ["ai", tr(resolvedLang, "AI 与存储", "AI & Storage"), Bot],
             ] as const
           ).map(([key, title, Icon]) => {
             const active = section === key;
@@ -688,7 +734,7 @@ export function GarminAccountModal({
           })}
         </div>
 
-        {section === "design" ? (
+        {section === "design" && (
           <div className="space-y-4">
             {/* 1. Language Mode (Moved from Sidebar into Cmd+, Settings!) */}
             <div
@@ -876,7 +922,9 @@ export function GarminAccountModal({
               </div>
             </div>
           </div>
-        ) : (
+        )}
+
+        {section === "account" && (
           <div className="space-y-4">
             {/* Logged-Out Welcome & Login Guidance Banner */}
             {!snapshot.isConnected && (
@@ -1130,6 +1178,242 @@ export function GarminAccountModal({
                 </button>
               </div>
             )}
+          </div>
+        )}
+
+        {section === "ai" && (
+          <div className="space-y-3.5">
+            {/* Provider Presets */}
+            <div className="space-y-1.5">
+              <div className="text-xs font-semibold flex items-center justify-between" style={{ color: "var(--text-sub)" }}>
+                <span className="flex items-center gap-1.5">
+                  <Bot className="w-3.5 h-3.5" style={{ color: "var(--secondary)" }} />
+                  {tr(resolvedLang, "模型服务商（支持 Tool Calling）", "AI Provider")}
+                </span>
+                <span className="text-[10.5px] mono" style={{ color: "var(--text-muted)" }}>
+                  {tr(resolvedLang, "Key 仅存本机，不同步至 iCloud", "Key stays strictly local")}
+                </span>
+              </div>
+              <div className="grid grid-cols-3 gap-1.5">
+                {AI_PROVIDER_PRESETS.map((pr) => {
+                  const active = aiDraft.provider === pr.id;
+                  return (
+                    <button
+                      key={pr.id}
+                      type="button"
+                      onClick={() => {
+                        setAiDraft((prev) => ({
+                          ...prev,
+                          provider: pr.id,
+                          baseUrl: pr.baseUrl,
+                          model: pr.model,
+                        }));
+                        setAiTestResult(null);
+                      }}
+                      className="px-2.5 py-1.5 rounded-lg border text-xs font-semibold cursor-pointer carbon-press"
+                      style={{
+                        background: active ? "rgba(61,214,156,0.12)" : "var(--bg-subpanel)",
+                        borderColor: active ? "var(--secondary)" : "var(--outline)",
+                        color: active ? "var(--secondary)" : "var(--text-main)",
+                      }}
+                    >
+                      {pr.label}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            {/* API Key + Base URL + Model */}
+            <div
+              className="p-3.5 rounded-xl border space-y-2.5"
+              style={{ background: "var(--bg-subpanel)", borderColor: "var(--outline)" }}
+            >
+              <div className="space-y-1">
+                <label className="text-[11px] font-medium block" style={{ color: "var(--text-sub)" }}>
+                  API Key {aiDraft.provider === "ollama" ? tr(resolvedLang, "（Ollama 本地可留空）", "(Optional for Ollama)") : ""}
+                </label>
+                <div className="relative">
+                  <input
+                    type={showApiKey ? "text" : "password"}
+                    value={aiDraft.apiKey}
+                    onChange={(e) => setAiDraft((p) => ({ ...p, apiKey: e.target.value }))}
+                    placeholder={aiDraft.provider === "anthropic" ? "sk-ant-..." : aiDraft.provider === "gemini" ? "AIza..." : "sk-..."}
+                    className="w-full pl-3 pr-9 py-2 rounded-lg text-xs mono border outline-none"
+                    style={{ background: "var(--surface)", borderColor: "var(--outline)", color: "var(--text-main)" }}
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setShowApiKey((v) => !v)}
+                    className="absolute right-2.5 top-1/2 -translate-y-1/2 opacity-65 hover:opacity-100 cursor-pointer"
+                  >
+                    {showApiKey ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
+                  </button>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-2 gap-2.5">
+                <div className="space-y-1">
+                  <label className="text-[11px] font-medium block" style={{ color: "var(--text-sub)" }}>
+                    Base URL
+                  </label>
+                  <input
+                    type="text"
+                    value={aiDraft.baseUrl}
+                    onChange={(e) => setAiDraft((p) => ({ ...p, baseUrl: e.target.value }))}
+                    className="w-full px-2.5 py-2 rounded-lg text-xs mono border outline-none"
+                    style={{ background: "var(--surface)", borderColor: "var(--outline)", color: "var(--text-main)" }}
+                  />
+                </div>
+                <div className="space-y-1">
+                  <label className="text-[11px] font-medium block" style={{ color: "var(--text-sub)" }}>
+                    {tr(resolvedLang, "模型名称", "Model")}
+                  </label>
+                  <input
+                    type="text"
+                    value={aiDraft.model}
+                    onChange={(e) => setAiDraft((p) => ({ ...p, model: e.target.value }))}
+                    className="w-full px-2.5 py-2 rounded-lg text-xs mono border outline-none"
+                    style={{ background: "var(--surface)", borderColor: "var(--outline)", color: "var(--text-main)" }}
+                  />
+                </div>
+              </div>
+            </div>
+
+            {/* Storage Backend: Auto iCloud Drive vs Local Only */}
+            <div
+              className="p-3.5 rounded-xl border space-y-2.5"
+              style={{ background: "var(--bg-subpanel)", borderColor: "var(--outline)" }}
+            >
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-xs font-semibold flex items-center gap-1.5">
+                  {agentStorageStatus?.icloudAvailable ? (
+                    <Cloud className="w-3.5 h-3.5" style={{ color: "var(--secondary)" }} />
+                  ) : (
+                    <HardDrive className="w-3.5 h-3.5" style={{ color: "var(--text-sub)" }} />
+                  )}
+                  {tr(resolvedLang, "分析过程与报告存储位置", "Session & Report Storage")}
+                </span>
+                <span
+                  className="mono text-[10px] px-2 py-0.5 rounded-full"
+                  style={{
+                    background: agentStorageStatus?.icloudAvailable ? "rgba(61,214,156,0.14)" : "var(--surface-hi)",
+                    color: agentStorageStatus?.icloudAvailable ? "var(--secondary)" : "var(--text-sub)",
+                  }}
+                >
+                  {agentStorageStatus?.icloudAvailable
+                    ? tr(resolvedLang, "已检测到 iCloud Drive", "iCloud Detected")
+                    : tr(resolvedLang, "未检测到 iCloud", "No iCloud")}
+                </span>
+              </div>
+
+              <div className="grid grid-cols-2 gap-2">
+                {(
+                  [
+                    ["auto_icloud", tr(resolvedLang, "优先 iCloud Drive 同步", "Auto iCloud Drive")],
+                    ["local_only", tr(resolvedLang, "仅保存在本机", "Local Mac Only")],
+                  ] as const
+                ).map(([m, lbl]) => {
+                  const active = aiDraft.storageMode === m;
+                  return (
+                    <button
+                      key={m}
+                      type="button"
+                      onClick={() => setAiDraft((p) => ({ ...p, storageMode: m }))}
+                      className="py-2 px-3 rounded-lg border text-xs font-semibold cursor-pointer carbon-press"
+                      style={{
+                        background: active ? "var(--surface-hi)" : "var(--surface)",
+                        borderColor: active ? "var(--secondary)" : "var(--outline)",
+                        color: active ? "var(--secondary)" : "var(--text-sub)",
+                      }}
+                    >
+                      {lbl}
+                    </button>
+                  );
+                })}
+              </div>
+
+              {agentStorageStatus && (
+                <div className="flex items-center justify-between gap-2 text-[10.5px] mono pt-0.5">
+                  <span className="truncate" style={{ color: "var(--text-muted)" }} title={agentStorageStatus.activeDir}>
+                    {agentStorageStatus.activeDir.includes("com~apple~CloudDocs")
+                      ? `iCloud Drive/${agentStorageStatus.activeDir.split("com~apple~CloudDocs/")[1] || "CarbonTrack/AI-Coach"}`
+                      : agentStorageStatus.activeDir.replace(/^\/Users\/[^/]+/, "~")}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => void openAgentStorageFolder()}
+                    className="flex items-center gap-1 shrink-0 cursor-pointer hover:underline"
+                    style={{ color: "var(--text-sub)" }}
+                  >
+                    <FolderOpen className="w-3 h-3" />
+                    <span>{tr(resolvedLang, "打开 Finder", "Finder")}</span>
+                  </button>
+                </div>
+              )}
+            </div>
+
+            {aiTestResult && (
+              <div
+                className="text-xs px-3 py-2 rounded-lg border mono"
+                style={{
+                  background: aiTestResult.ok ? "rgba(61,214,156,0.12)" : "rgba(255,85,65,0.12)",
+                  borderColor: aiTestResult.ok ? "rgba(61,214,156,0.36)" : "rgba(255,85,65,0.36)",
+                  color: aiTestResult.ok ? "var(--secondary)" : "var(--primary)",
+                }}
+              >
+                {aiTestResult.ok ? "✓ " : "✕ "}
+                {aiTestResult.msg}
+              </div>
+            )}
+
+            <div className="flex items-center justify-end gap-2 pt-1">
+              <button
+                type="button"
+                disabled={aiTesting}
+                onClick={async () => {
+                  setAiTesting(true);
+                  setAiTestResult(null);
+                  try {
+                    const res = await testAgentConnection(aiDraft);
+                    setAiTestResult({ ok: res.ok, msg: res.message });
+                  } catch (e) {
+                    setAiTestResult({ ok: false, msg: String(e) });
+                  } finally {
+                    setAiTesting(false);
+                  }
+                }}
+                className="px-3.5 py-2 rounded-xl border text-xs font-semibold flex items-center gap-1.5 cursor-pointer carbon-press disabled:opacity-50"
+                style={{ background: "var(--surface-hi)", borderColor: "var(--outline)", color: "var(--text-main)" }}
+              >
+                {aiTesting && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+                <span>{tr(resolvedLang, "测试连接", "Test Connection")}</span>
+              </button>
+              <button
+                type="button"
+                disabled={aiSaving}
+                onClick={async () => {
+                  setAiSaving(true);
+                  try {
+                    const nextStatus = await saveAgentConfig(aiDraft);
+                    onAgentConfigSaved?.(aiDraft, nextStatus);
+                    setAiTestResult({
+                      ok: true,
+                      msg: tr(resolvedLang, "AI 配置与存储设置已保存至本机", "AI & storage settings saved locally"),
+                    });
+                  } catch (e) {
+                    setAiTestResult({ ok: false, msg: String(e) });
+                  } finally {
+                    setAiSaving(false);
+                  }
+                }}
+                className="px-4 py-2 rounded-xl text-xs font-semibold flex items-center gap-1.5 cursor-pointer carbon-press disabled:opacity-50"
+                style={{ background: "var(--secondary)", color: "#082016" }}
+              >
+                {aiSaving ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Check className="w-3.5 h-3.5" />}
+                <span>{tr(resolvedLang, "保存配置", "Save Settings")}</span>
+              </button>
+            </div>
           </div>
         )}
         </LayoutGroup>
