@@ -63,7 +63,7 @@ struct MetricHistoryDetailView: View {
                 .ignoresSafeArea()
 
             VStack(spacing: 0) {
-                DucatiTopAccentLine(isSyncing: isLoading || store.isSyncing)
+                CarbonTopAccentLine(isSyncing: isLoading || store.isSyncing)
 
                 CarbonDetailHeader(
                     title: tr("\(metric.title)详情", metric.title),

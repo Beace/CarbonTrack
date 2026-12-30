@@ -103,8 +103,8 @@ enum CarbonAppearanceController {
 }
 
 /// CarbonTrack Dual-Appearance Design System:
-/// - **Dark (`碳纤暗黑`)**: Ducati Corse `#CC0000`/`#FF5541` × Matte Carbon Black `#131316`/`#1F1F22`
-/// - **Light (`赛道钛白`)**: Ducati Panigale Factory Red `#D91E18` × Pearl Ceramic White `#FFFFFF` & Machined Alabaster Titanium `#F2F4F8`
+/// - **Dark (`碳纤暗黑`)**: Racing Crimson `#CC0000`/`#FF5541` × Matte Carbon Black `#131316`/`#1F1F22`
+/// - **Light (`赛道钛白`)**: Track Crimson `#D91E18` × Pearl Ceramic White `#FFFFFF` & Machined Alabaster Titanium `#F2F4F8`
 enum CarbonTheme {
     nonisolated static func dynamicUIColor(dark darkHex: UInt32, light lightHex: UInt32) -> UIColor {
         let darkColor = UIColor(hex: darkHex)
@@ -391,7 +391,7 @@ struct CarbonWeaveBackground: View {
     }
 }
 
-/// Standard CarbonTrack elevated / interactive card container with optional Ducati Red top or left accent border.
+/// Standard CarbonTrack elevated / interactive card container with optional Carbon Red top or left accent border.
 struct CarbonCardModifier: ViewModifier {
     var topAccent: Color? = nil
     var leftAccent: Color? = nil

@@ -37,7 +37,7 @@ struct RootShellView: View {
                         }
 
                         VStack(spacing: 0) {
-                            DucatiTopAccentLine(isSyncing: store.isSyncing)
+                            CarbonTopAccentLine(isSyncing: store.isSyncing)
 
                             CarbonTopHeader(
                                 avatarImageData: store.snapshot.userAvatarData,

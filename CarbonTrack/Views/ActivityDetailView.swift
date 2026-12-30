@@ -22,7 +22,7 @@ struct ActivityDetailView: View {
                 .ignoresSafeArea()
 
             VStack(spacing: 0) {
-                DucatiTopAccentLine(isSyncing: store.isLoadingActivityDetail)
+                CarbonTopAccentLine(isSyncing: store.isLoadingActivityDetail)
 
                 CarbonDetailHeader(
                     title: detail.map { tl($0.title) } ?? tr("运动分析", "Activity Analysis"),

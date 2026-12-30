@@ -4,12 +4,13 @@
 
 # CarbonTrack
 
-**支持佳明中国区（`garmin.cn`）与国际区（`garmin.com`）双区直连的原生 Swift 6 运动与健康遥测舱**
+**支持佳明中国区（`garmin.cn`）与国际区（`garmin.com`）双区直连的 iOS / iPadOS（Swift 6）与 Desktop PC（Tauri v2）全平台运动健康遥测舱**
 
-1Hz 蓝牙秒级实时心率直连 · FR255 6 因子训练准备度合成 · 中英双语自适应 · 免受限权限 iCloud Drive 年度历史同步
+1Hz 蓝牙秒级实时心率直连 · FR255 6 因子训练准备度合成 · 中英双语自适应 · Tauri v2 桌面宽屏工作台
 
 [![Swift 6.0](https://img.shields.io/badge/Swift-6.0-FF5541?style=flat-square&logo=swift&logoColor=white)](https://swift.org)
-[![Platform](https://img.shields.io/badge/Platform-iOS%2018.0%2B%20%7C%20iPadOS-1F1F22?style=flat-square&logo=apple&logoColor=white)](CarbonTrack.xcodeproj)
+[![Tauri v2](https://img.shields.io/badge/Desktop-Tauri%20v2%20(macOS%20%7C%20Win%20%7C%20Linux)-24C8DB?style=flat-square&logo=tauri&logoColor=white)](desktop)
+[![Platform](https://img.shields.io/badge/Mobile-iOS%2018.0%2B%20%7C%20iPadOS-1F1F22?style=flat-square&logo=apple&logoColor=white)](CarbonTrack.xcodeproj)
 [![Garmin Cloud](https://img.shields.io/badge/Cloud-garmin.cn%20%2B%20garmin.com-00A572?style=flat-square)](CarbonTrack/Services/GarminCNAuthService.swift)
 [![i18n](https://img.shields.io/badge/i18n-%E7%AE%80%E4%BD%93%E4%B8%AD%E6%96%87%20%7C%20English-F59E0B?style=flat-square)](CarbonTrack/Localizable.xcstrings)
 [![BLE 1Hz](https://img.shields.io/badge/BLE%200x180D-1Hz%20Live%20HR-4EDEA3?style=flat-square)](CarbonTrack/Services/GarminBLEHeartRateService.swift)
@@ -179,6 +180,18 @@ CARBONTRACK_BUNDLE_ID=com.yourname.carbontrack
 ./scripts/install_iphone.sh
 ```
 
+### 方式三：macOS / PC 桌面端（Tauri v2）一键编译并安装到本机
+
+桌面端工程位于 [`desktop/`](desktop)（Rust + Tauri v2 + React 19 + TypeScript），内置原生佳明双区 SSO 安全登录窗口、无跨域并发遥测拉取、60 肌腹解剖热力图与专项运动海报导出：
+
+```bash
+# macOS 一键构建 Release 应用包并安装到 /Applications/CarbonTrack.app
+./scripts/install_mac.sh
+
+# 或进入开发热重载模式
+cd desktop && npm install && npm run mac:dev
+```
+
 ---
 
 ## 🏗 工程架构
@@ -191,6 +204,8 @@ CARBONTRACK_BUNDLE_ID=com.yourname.carbontrack
 | [`CarbonTrack/Theme/`](CarbonTrack/Theme) | 碳纤暗黑 / 赛道钛白动态色彩 Token、弹簧物理动效、触感反馈与多形态自适应栅格系统 |
 | [`CarbonTrack/Views/`](CarbonTrack/Views) | 今日概览、全天生理流、体能趋势、多周期历史详情、轨迹与赛道海报、力量肌肉热力图、训练中心与双栏导航外壳 |
 | [`CarbonTrackTests/`](CarbonTrackTests) | Swift Testing 单元测试（RFC 5849 OAuth1 签名、BLE 二进制帧解析、日历去重与单位换算、iCloud 归档迁移、自适应布局断点） |
+| [`desktop/`](desktop) | **Tauri v2 桌面端 PC 应用**（`desktop/src-tauri` Rust 双区佳明鉴权与遥测引擎 + `desktop/src` 宽屏遥测驾驶舱、主从运动工作台与海报工坊） |
+| [`scripts/install_mac.sh`](scripts/install_mac.sh) | macOS 桌面端一键 Release 打包、签名并安装到 `/Applications/CarbonTrack.app` |
 
 ---
 

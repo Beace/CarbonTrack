@@ -1008,7 +1008,7 @@ struct GarminCNWebLoginSheet: View {
         let targetURL = selectedChannel.url(isDark: isDark, region: region, language: language)
         NavigationStack {
             VStack(spacing: 0) {
-                DucatiTopAccentLine()
+                CarbonTopAccentLine()
 
                 VStack(spacing: CarbonTheme.Spacing.xs) {
                     Picker("SSO", selection: $selectedChannel) {

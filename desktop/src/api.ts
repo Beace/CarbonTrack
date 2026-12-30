@@ -1,0 +1,175 @@
+import { invoke } from "@tauri-apps/api/core";
+import { listen, UnlistenFn } from "@tauri-apps/api/event";
+import { save } from "@tauri-apps/plugin-dialog";
+import { GarminRegion, HomeMetricKind, MetricTimeRange, MetricTrendDataset, TelemetrySnapshot } from "./types";
+
+export function isTauriRuntime(): boolean {
+  return typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
+}
+
+export async function getInitialSnapshot(): Promise<TelemetrySnapshot> {
+  return await invoke<TelemetrySnapshot>("get_initial_snapshot");
+}
+
+export async function syncTelemetry(): Promise<TelemetrySnapshot> {
+  return await invoke<TelemetrySnapshot>("sync_telemetry");
+}
+
+export async function openGarminSsoWindow(
+  region: GarminRegion,
+  isDark: boolean,
+  langEn: boolean
+): Promise<void> {
+  await invoke("open_garmin_sso_window", { region, isDark, langEn });
+}
+
+export async function connectWithTicket(
+  ticket: string,
+  region: GarminRegion
+): Promise<TelemetrySnapshot> {
+  return await invoke<TelemetrySnapshot>("connect_with_ticket", { ticket, region });
+}
+
+export async function connectWithApiKey(
+  apiKey: string,
+  region: GarminRegion
+): Promise<TelemetrySnapshot> {
+  return await invoke<TelemetrySnapshot>("connect_with_api_key", { apiKey, region });
+}
+
+export async function connectWithBearer(
+  bearerToken: string,
+  region: GarminRegion
+): Promise<TelemetrySnapshot> {
+  return await invoke<TelemetrySnapshot>("connect_with_bearer", { bearerToken, region });
+}
+
+export async function disconnectGarmin(): Promise<TelemetrySnapshot> {
+  return await invoke<TelemetrySnapshot>("disconnect_garmin");
+}
+
+export async function getMetricTrend(
+  metric: HomeMetricKind,
+  range: MetricTimeRange,
+  selectedYear: number | null
+): Promise<MetricTrendDataset> {
+  return await invoke<MetricTrendDataset>("get_metric_trend", {
+    metric,
+    range,
+    selectedYear,
+  });
+}
+
+export async function ensureActivityDetails(activityId: string): Promise<TelemetrySnapshot> {
+  if (!isTauriRuntime()) throw new Error("Not in Tauri runtime");
+  return await invoke<TelemetrySnapshot>("ensure_activity_details", { activityId });
+}
+
+export async function updateHydration(deltaMl: number): Promise<TelemetrySnapshot> {
+  return await invoke<TelemetrySnapshot>("update_hydration", { deltaMl });
+}
+
+export async function updateStepGoal(dailyGoal: number): Promise<TelemetrySnapshot> {
+  return await invoke<TelemetrySnapshot>("update_step_goal", { dailyGoal });
+}
+
+export async function logWeight(
+  weightKg: number,
+  goalWeightKg: number | null
+): Promise<TelemetrySnapshot> {
+  return await invoke<TelemetrySnapshot>("log_weight", { weightKg, goalWeightKg });
+}
+
+export async function updateStrengthSet(
+  activityId: string,
+  setId: number,
+  weightKg: number,
+  repsCount: number
+): Promise<TelemetrySnapshot> {
+  return await invoke<TelemetrySnapshot>("update_strength_set", {
+    activityId,
+    setId,
+    weightKg,
+    repsCount,
+  });
+}
+
+export async function renameActivity(
+  activityId: string,
+  newTitle: string
+): Promise<TelemetrySnapshot> {
+  return await invoke<TelemetrySnapshot>("rename_activity", {
+    activityId,
+    newTitle,
+  });
+}
+
+export async function saveExportFile(options: {
+  defaultName: string;
+  ext: "png" | "gpx";
+  base64Data?: string;
+  textData?: string;
+}): Promise<boolean> {
+  if (isTauriRuntime()) {
+    const filePath = await save({
+      defaultPath: options.defaultName,
+      filters: [
+        options.ext === "png"
+          ? { name: "PNG Image", extensions: ["png"] }
+          : { name: "GPX Track", extensions: ["gpx"] },
+      ],
+    });
+    if (!filePath) return false;
+    await invoke("save_binary_or_text_file", {
+      path: filePath,
+      base64Data: options.base64Data ?? null,
+      textData: options.textData ?? null,
+    });
+    return true;
+  }
+
+  const a = document.createElement("a");
+  if (options.base64Data) {
+    a.href = options.base64Data;
+  } else if (options.textData) {
+    a.href = URL.createObjectURL(new Blob([options.textData], { type: "application/gpx+xml" }));
+  }
+  a.download = options.defaultName;
+  a.click();
+  return true;
+}
+
+export async function subscribeGarminSsoEvents(handlers: {
+  onStatus: (status: string) => void;
+  onComplete: (snap: TelemetrySnapshot) => void;
+  onError: (err: string) => void;
+}): Promise<UnlistenFn[]> {
+  if (!isTauriRuntime()) return [];
+  const u1 = await listen<string>("garmin-sso-status", (e) => handlers.onStatus(e.payload));
+  const u2 = await listen<TelemetrySnapshot>("garmin-sso-complete", (e) => handlers.onComplete(e.payload));
+  const u3 = await listen<string>("garmin-sso-error", (e) => handlers.onError(e.payload));
+  return [u1, u2, u3];
+}
+
+export async function subscribePreferencesShortcut(
+  onToggle: () => void
+): Promise<UnlistenFn | null> {
+  if (!isTauriRuntime()) return null;
+  return await listen("open-preferences", () => onToggle());
+}
+
+export async function getCaptureConfig(): Promise<string | null> {
+  if (!isTauriRuntime()) return null;
+  return await invoke<string | null>("get_capture_config");
+}
+
+export async function captureNativeWebviewPng(path: string): Promise<void> {
+  if (!isTauriRuntime()) return;
+  await invoke("capture_native_webview_png", { path });
+}
+
+export async function exitAfterCapture(): Promise<void> {
+  if (!isTauriRuntime()) return;
+  await invoke("exit_after_capture");
+}
+

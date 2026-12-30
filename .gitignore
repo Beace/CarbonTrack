@@ -30,3 +30,11 @@ Local.xcconfig
 *.mp4.*
 *.mov
 *.sb-*
+
+# Tauri Desktop PC App Build Artifacts
+desktop/node_modules/
+desktop/dist/
+desktop/src-tauri/target/
+desktop/src-tauri/gen/
+*.tsbuildinfo
+
