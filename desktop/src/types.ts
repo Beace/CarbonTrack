@@ -253,8 +253,10 @@ export type MuscleGroupKind =
   | "chest"
   | "shoulders"
   | "back"
+  | "lowerBack"
   | "biceps"
   | "triceps"
+  | "forearms"
   | "core"
   | "glutes"
   | "quads"
@@ -591,4 +593,38 @@ export interface BleHrStatus {
   sampleSeq: number;
   lastPacketEpochMs: number | null;
   errorMessage: string | null;
+}
+
+// ==================== APP METADATA & AUTO-UPDATER ====================
+
+export interface AppMetaInfo {
+  version: string;
+  platform: string;
+  arch: string;
+  platformLabel: string;
+  repoUrl: string;
+  releasesUrl: string;
+  issuesUrl: string;
+}
+
+export interface UpdateCheckResult {
+  status: "up_to_date" | "available" | "error";
+  currentVersion: string;
+  latestVersion: string | null;
+  releaseNotes: string | null;
+  releaseDate: string | null;
+  releaseUrl: string;
+  downloadUrl: string | null;
+  canAutoInstall: boolean;
+  source: "updater" | "github_release" | "error";
+  checkedAtIso: string;
+  error: string | null;
+}
+
+export interface UpdateProgressEvent {
+  phase: "downloading" | "installing" | "restarting" | "error";
+  downloadedBytes: number;
+  totalBytes: number | null;
+  percent: number | null;
+  message: string | null;
 }

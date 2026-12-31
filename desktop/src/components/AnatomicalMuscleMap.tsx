@@ -58,7 +58,7 @@ const ANTERIOR_SPECS: SubSpec[] = [
   { group: "shoulders", start: [19.2, 44.6], segs: [C(34.0, 58.2, 27.6, 44.8, 34.5, 50.0), C(28.4, 67.8, 33.4, 62.6, 31.0, 66.0), C(22.4, 54.0, 25.0, 63.2, 23.6, 58.5), Q(19.2, 44.6, 21.0, 48.5)] },
   { group: "chest", start: [1.6, 46.2], segs: [C(18.8, 45.0, 7.2, 45.5, 13.8, 44.8), C(22.0, 64.5, 21.8, 51.2, 23.2, 58.5), C(1.8, 66.8, 18.8, 70.2, 8.5, 70.0), L(1.6, 46.2)] },
   { group: "biceps", start: [25.0, 63.5], segs: [C(32.8, 89.8, 31.2, 67.5, 34.0, 79.0), Q(28.4, 92.0, 30.8, 92.2), C(25.0, 63.5, 25.6, 85.0, 24.4, 73.5)] },
-  { synergist: "biceps", start: [28.4, 93.6], segs: [C(35.4, 119.2, 34.8, 96.2, 36.4, 107.8), L(32.2, 119.8), C(28.4, 93.6, 29.8, 110.5, 27.8, 100.8)] },
+  { group: "forearms", start: [28.4, 93.6], segs: [C(35.4, 119.2, 34.8, 96.2, 36.4, 107.8), L(32.2, 119.8), C(28.4, 93.6, 29.8, 110.5, 27.8, 100.8)] },
   { group: "core", start: [1.6, 69.2], segs: [Q(11.2, 71.2, 6.8, 69.5), Q(10.8, 80.2, 11.4, 75.8), L(1.6, 79.6)] },
   { group: "core", start: [1.6, 81.4], segs: [L(10.6, 82.0), Q(10.0, 91.5, 10.8, 86.8), L(1.6, 91.0)] },
   { group: "core", start: [1.6, 92.8], segs: [L(9.8, 93.4), C(2.4, 110.5, 9.4, 100.8, 6.2, 107.5), L(1.6, 110.5)] },
@@ -76,10 +76,10 @@ const POSTERIOR_SPECS: SubSpec[] = [
   { group: "shoulders", start: [19.6, 44.8], segs: [C(34.0, 58.0, 28.0, 45.2, 34.4, 50.2), C(28.4, 65.8, 33.4, 61.8, 31.2, 64.5), C(19.6, 44.8, 23.6, 60.5, 21.0, 52.8)] },
   { group: "back", scale: 0.92, start: [12.6, 58.2], segs: [Q(20.6, 53.5, 16.5, 54.8), Q(22.4, 64.2, 22.2, 59.0), Q(10.6, 66.8, 16.8, 66.5), L(12.6, 58.2)] },
   { group: "back", start: [10.2, 68.2], segs: [Q(22.2, 65.6, 16.5, 67.8), C(18.0, 96.8, 21.6, 76.5, 19.2, 87.5), C(9.8, 95.0, 15.2, 98.0, 12.0, 97.2), C(10.2, 68.2, 8.6, 85.0, 8.8, 75.5)] },
-  { group: "back", scale: 0.84, start: [1.5, 79.5], segs: [Q(8.4, 74.5, 5.2, 76.5), C(9.0, 103.5, 8.8, 84.5, 9.2, 94.5), L(1.5, 104.2)] },
+  { group: "lowerBack", scale: 0.84, start: [1.5, 79.5], segs: [Q(8.4, 74.5, 5.2, 76.5), C(9.0, 103.5, 8.8, 84.5, 9.2, 94.5), L(1.5, 104.2)] },
   { group: "triceps", start: [28.6, 66.2], segs: [C(33.4, 89.2, 33.4, 70.5, 34.4, 80.5), L(29.8, 90.5), C(28.6, 66.2, 29.8, 81.5, 29.2, 73.5)] },
   { group: "triceps", scale: 0.92, start: [24.4, 64.5], segs: [L(27.8, 66.2), C(28.4, 90.8, 28.4, 74.5, 28.6, 83.0), C(24.4, 64.5, 25.4, 84.0, 24.2, 73.5)] },
-  { synergist: "triceps", start: [28.4, 93.6], segs: [C(35.4, 119.2, 34.8, 96.2, 36.4, 107.8), L(32.2, 119.8), C(28.4, 93.6, 29.8, 110.5, 27.8, 100.8)] },
+  { group: "forearms", start: [28.4, 93.6], segs: [C(35.4, 119.2, 34.8, 96.2, 36.4, 107.8), L(32.2, 119.8), C(28.4, 93.6, 29.8, 110.5, 27.8, 100.8)] },
   { group: "glutes", scale: 0.82, start: [10.2, 101.0], segs: [Q(19.2, 102.5, 15.0, 100.2), Q(21.4, 110.5, 20.8, 106.2), Q(10.2, 106.5, 15.8, 107.5)] },
   { group: "glutes", start: [1.6, 106.2], segs: [C(22.4, 113.0, 9.5, 105.5, 18.8, 108.0), C(21.4, 129.0, 23.8, 118.8, 23.4, 125.2), C(1.6, 126.2, 16.2, 132.2, 6.8, 131.0), L(1.6, 106.2)] },
   { group: "hamstrings", start: [3.6, 131.5], segs: [Q(11.6, 132.5, 7.8, 132.5), C(11.2, 170.5, 12.2, 145.5, 12.0, 159.5), Q(6.6, 170.5, 8.8, 172.0), C(3.6, 131.5, 4.8, 158.5, 3.6, 144.5)] },
@@ -140,8 +140,8 @@ function FigureSvg({
   onSelect: (g: string) => void;
 }) {
   const specs = isFront ? ANTERIOR_SPECS : POSTERIOR_SPECS;
-  const intensityOf = (g?: string) =>
-    g ? activations.find((a) => a.group === g)?.intensity ?? 0 : 0;
+  const activationOf = (g?: string) =>
+    g ? activations.find((a) => a.group === g) ?? null : null;
 
   return (
     <svg viewBox="0 0 104 240" className="w-full h-full max-h-[296px] select-none">
@@ -168,23 +168,22 @@ function FigureSvg({
       <path d={CHASSIS_D} fill="url(#mBodyBase)" stroke="#3D3F4B" strokeWidth="0.95" />
 
       {specs.map((spec, idx) => {
-        const raw = spec.group
-          ? intensityOf(spec.group)
+        const matched = spec.group
+          ? activationOf(spec.group)
           : spec.synergist
-          ? intensityOf(spec.synergist) * 0.42
-          : 0;
-        const val = raw * (spec.scale ?? 1.0);
+          ? activationOf(spec.synergist)
+          : null;
         const dimmed = focused !== null && spec.group !== focused;
         const isTarget = focused !== null && spec.group === focused;
 
         let fill = "#2B2D37";
         let stroke = "#14151B";
         let opacity = 0.9;
-        if (val >= 0.56) {
+        if (matched?.isPrimary) {
           fill = "url(#mPrimary)";
           stroke = isTarget ? "#FFFFFF" : "#FFA494";
           opacity = dimmed ? 0.3 : 0.96;
-        } else if (val > 0.08) {
+        } else if (matched) {
           fill = "url(#mSecondary)";
           stroke = isTarget ? "#FFFFFF" : "#FFE2B3";
           opacity = dimmed ? 0.25 : 0.88;

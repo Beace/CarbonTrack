@@ -2619,12 +2619,15 @@ enum GarminCNAPIClient {
 
             let exList = (item["exercises"] as? [[String: Any]]) ?? []
             let topEx = exList.first
-            let rawCat = GarminJSON.string(topEx?["category"]) ?? GarminJSON.string(topEx?["name"]) ?? "CORE"
+            let rawCatOpt = GarminJSON.string(topEx?["category"])?.trimmingCharacters(in: .whitespacesAndNewlines)
+            let rawNameOpt = GarminJSON.string(topEx?["name"])?.trimmingCharacters(in: .whitespacesAndNewlines)
+            let rawCat = (rawCatOpt?.isEmpty == false ? rawCatOpt : nil) ?? "UNKNOWN"
             let exName = GarminFormatter.chineseExerciseName(
-                category: GarminJSON.string(topEx?["category"]),
-                exerciseName: GarminJSON.string(topEx?["name"])
+                category: rawCatOpt,
+                exerciseName: rawNameOpt
             )
-            muscleInputs.append((token: "\(rawCat) \(exName)", reps: reps))
+            let muscleToken = [rawCat, rawNameOpt ?? ""].filter { !$0.isEmpty }.joined(separator: " ")
+            muscleInputs.append((token: muscleToken, reps: reps))
 
             let probText: String? = if let prob = GarminJSON.double(topEx?["probability"]), prob > 0 {
                 "\(Int(prob.rounded()))%"

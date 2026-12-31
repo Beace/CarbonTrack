@@ -80,6 +80,11 @@ final class CarbonTrackStore {
                 )
             }
             Self.sanitizeSnapshotActivityTitles(&cached)
+            for (actID, var detail) in cached.strengthDetailsByID where !detail.sets.isEmpty {
+                let inputs = detail.sets.map { (token: "\($0.rawCategory) \($0.exerciseName)", reps: $0.repsCount) }
+                detail.muscleActivations = MuscleMapMapper.computeActivations(from: inputs)
+                cached.strengthDetailsByID[actID] = detail
+            }
             self.snapshot = cached
         } else {
             self.snapshot = DemoTelemetryData.makeSnapshot()

@@ -264,73 +264,232 @@ pub fn compute_readiness(
     }
 }
 
+/// Authoritative Garmin Connect (`Exercises.json`) primary & secondary muscle mapping.
+/// Unrecognized / `UNKNOWN` sets return empty slices — never fabricate muscles.
+fn garmin_muscles_for_token(raw_token: &str) -> (&'static [&'static str], &'static [&'static str]) {
+    let trimmed = raw_token.trim();
+    if trimmed.is_empty() {
+        return (&[], &[]);
+    }
+    let upper = trimmed.to_uppercase();
+    let first = upper
+        .split(|c: char| c.is_whitespace() || c == ',' || c == ';')
+        .next()
+        .unwrap_or(upper.as_str());
+
+    if matches!(
+        first,
+        "UNKNOWN" | "REST" | "NONE" | "STRENGTH"
+    ) || upper == "未知"
+        || upper == "自由抗阻动作"
+    {
+        return (&[], &[]);
+    }
+
+    // 1. Exact official Garmin Connect `Exercises.json` category table (all 47 categories)
+    match first {
+        "BENCH_PRESS" => return (&["chest"], &["shoulders", "triceps"]),
+        "PUSH_UP" => return (&["chest"], &["core", "shoulders", "triceps"]),
+        "FLYE" => return (&["chest"], &["shoulders"]),
+        "ROW" => return (&["back"], &["biceps", "lowerBack", "shoulders"]),
+        "PULL_UP" => return (&["back"], &["biceps", "forearms", "shoulders"]),
+        "SHRUG" => return (&["back"], &["shoulders"]),
+        "SHOULDER_PRESS" => return (&["shoulders"], &["chest", "triceps", "back"]),
+        "LATERAL_RAISE" => return (&["shoulders"], &["back"]),
+        "SHOULDER_STABILITY" | "BATTLE_ROPE" => return (&["shoulders"], &[]),
+        "SQUAT" | "LUNGE" => return (&["quads", "glutes"], &["hamstrings"]),
+        "DEADLIFT" => return (&["hamstrings", "lowerBack"], &["back", "forearms", "quads", "glutes"]),
+        "HYPEREXTENSION" => return (&["lowerBack"], &["glutes", "hamstrings"]),
+        "HIP_RAISE" => return (&["glutes"], &["hamstrings"]),
+        "HIP_STABILITY" => return (&["glutes", "quads"], &[]),
+        "HIP_SWING" => return (&["quads", "shoulders"], &["glutes", "hamstrings", "calves"]),
+        "LEG_CURL" => return (&["hamstrings"], &[]),
+        "CALF_RAISE" => return (&["calves"], &[]),
+        "CURL" => return (&["biceps"], &["forearms"]),
+        "TRICEPS_EXTENSION" => return (&["triceps"], &[]),
+        "CARRY" => return (&["forearms"], &[]),
+        "CRUNCH" | "CHOP" => return (&["core"], &[]),
+        "CORE" => return (&["core"], &["glutes"]),
+        "PLANK" => return (&["core"], &["shoulders"]),
+        "SIT_UP" => return (&["core"], &["glutes"]),
+        "LEG_RAISE" => return (&["core", "glutes"], &["quads"]),
+        "SLEDGE_HAMMER" => return (&["core", "back", "forearms"], &["biceps", "triceps", "shoulders"]),
+        "TIRE" => return (
+            &["biceps", "glutes", "hamstrings", "quads"],
+            &["core", "chest", "back", "lowerBack", "shoulders", "triceps"],
+        ),
+        "ELLIPTICAL" => return (&["quads", "glutes", "hamstrings", "calves"], &["shoulders", "triceps"]),
+        "FLOOR_CLIMB" | "STAIR_STEPPER" => return (&["quads", "glutes", "hamstrings", "calves"], &[]),
+        "INDOOR_BIKE" => return (&["quads"], &["hamstrings", "glutes", "calves"]),
+        "LADDER" | "RUN" | "RUN_INDOOR" => return (&["quads", "glutes", "hamstrings", "calves"], &["core"]),
+        "CARDIO" | "BIKE_OUTDOOR" | "WARM_UP" => return (&[], &[]),
+        _ => {}
+    }
+
+    // 2. Specific exercise-name or localized fallback (container categories / demo fixtures)
+    if upper.contains("BENCH") || upper.contains("CHEST_PRESS") || upper.contains("卧推") {
+        (&["chest"], &["shoulders", "triceps"])
+    } else if upper.contains("PUSH_UP") || upper.contains("俯卧撑") {
+        (&["chest"], &["core", "shoulders", "triceps"])
+    } else if upper.contains("FLY") || upper.contains("PEC_DECK") || upper.contains("夹胸") {
+        (&["chest"], &["shoulders"])
+    } else if upper.contains("DIP") || upper.contains("双杠臂屈伸") {
+        (&["triceps", "chest"], &["shoulders"])
+    } else if upper.contains("LAT_PULLDOWN")
+        || upper.contains("PULL_UP")
+        || upper.contains("CHIN")
+        || upper.contains("引体")
+        || upper.contains("下拉")
+    {
+        (&["back"], &["biceps", "forearms", "shoulders"])
+    } else if upper.contains("ROW") || upper.contains("划船") {
+        (&["back"], &["biceps", "lowerBack", "shoulders"])
+    } else if upper.contains("SHRUG") || upper.contains("耸肩") {
+        (&["back"], &["shoulders"])
+    } else if upper.contains("SHOULDER_PRESS")
+        || upper.contains("OVERHEAD")
+        || upper.contains("肩推")
+        || upper.contains("推举")
+    {
+        (&["shoulders"], &["chest", "triceps", "back"])
+    } else if upper.contains("LATERAL") || upper.contains("FRONT_RAISE") || upper.contains("平举") {
+        (&["shoulders"], &["back"])
+    } else if upper.contains("DEADLIFT") || upper.contains("硬拉") {
+        (&["hamstrings", "lowerBack"], &["back", "forearms", "quads", "glutes"])
+    } else if upper.contains("HYPEREXTENSION")
+        || upper.contains("BACK_EXTENSION")
+        || upper.contains("山羊挺身")
+    {
+        (&["lowerBack"], &["glutes", "hamstrings"])
+    } else if upper.contains("LEG_CURL") || upper.contains("CURL_LEG") || upper.contains("腿弯举") {
+        (&["hamstrings"], &[])
+    } else if upper.contains("SQUAT")
+        || upper.contains("LEG_PRESS")
+        || upper.contains("LUNGE")
+        || upper.contains("深蹲")
+        || upper.contains("腿举")
+        || upper.contains("弓步")
+    {
+        (&["quads", "glutes"], &["hamstrings"])
+    } else if upper.contains("HIP_THRUST")
+        || upper.contains("HIP_RAISE")
+        || upper.contains("GLUTE")
+        || upper.contains("臀桥")
+        || upper.contains("臀推")
+    {
+        (&["glutes"], &["hamstrings"])
+    } else if upper.contains("CALF") || upper.contains("提踵") {
+        (&["calves"], &[])
+    } else if upper.contains("TRICEP") || upper.contains("三头") || upper.contains("臂屈伸") {
+        (&["triceps"], &[])
+    } else if upper.contains("CURL") || upper.contains("BICEP") || upper.contains("弯举") {
+        (&["biceps"], &["forearms"])
+    } else if upper.contains("FOREARM") || upper.contains("WRIST") || upper.contains("CARRY") || upper.contains("前臂") {
+        (&["forearms"], &[])
+    } else if upper.contains("PLANK") || upper.contains("平板") {
+        (&["core"], &["shoulders"])
+    } else if upper.contains("SIT_UP") || upper.contains("仰卧起坐") {
+        (&["core"], &["glutes"])
+    } else if upper.contains("LEG_RAISE") || upper.contains("抬腿") {
+        (&["core", "glutes"], &["quads"])
+    } else if upper.contains("CRUNCH")
+        || upper.contains("ABS")
+        || upper.contains("CORE")
+        || upper.contains("卷腹")
+        || upper.contains("腹肌")
+    {
+        (&["core"], &[])
+    } else if upper.contains("CLEAN")
+        || upper.contains("SNATCH")
+        || upper.contains("THRUSTER")
+        || upper.contains("BURPEE")
+    {
+        (&["quads", "glutes", "shoulders"], &["hamstrings", "lowerBack", "core"])
+    } else {
+        (&[], &[])
+    }
+}
+
 pub fn compute_muscle_activations(tokens_and_reps: &[(String, i32)]) -> Vec<MuscleActivation> {
-    use std::collections::HashMap;
-    let mut scores: HashMap<&'static str, f64> = HashMap::new();
-    let mut sets: HashMap<&'static str, i32> = HashMap::new();
+    use std::collections::{HashMap, HashSet};
+
+    const CANONICAL_ORDER: [&str; 12] = [
+        "chest",
+        "shoulders",
+        "back",
+        "lowerBack",
+        "biceps",
+        "triceps",
+        "forearms",
+        "core",
+        "glutes",
+        "quads",
+        "hamstrings",
+        "calves",
+    ];
+
+    let mut primary_sets: HashMap<&'static str, i32> = HashMap::new();
+    let mut secondary_sets: HashMap<&'static str, i32> = HashMap::new();
+    let mut total_sets: HashMap<&'static str, i32> = HashMap::new();
     let mut reps_map: HashMap<&'static str, i32> = HashMap::new();
 
-    let mut hit = |grp: &'static str, weight: f64, r: i32| {
-        *scores.entry(grp).or_insert(0.0) += weight;
-        *sets.entry(grp).or_insert(0) += 1;
-        *reps_map.entry(grp).or_insert(0) += r.max(1);
-    };
-
     for (raw_token, reps) in tokens_and_reps {
-        let t = raw_token.to_uppercase();
+        let (primaries, secondaries) = garmin_muscles_for_token(raw_token);
+        if primaries.is_empty() && secondaries.is_empty() {
+            continue;
+        }
         let r = (*reps).max(1);
-        if t.contains("BENCH") || t.contains("PUSH_UP") || t.contains("FLY") || t.contains("卧推") || t.contains("俯卧撑") || t.contains("夹胸") {
-            hit("chest", 1.0, r);
-            hit("triceps", 0.55, r);
-            hit("shoulders", 0.45, r);
-        } else if t.contains("PULL") || t.contains("CHIN") || t.contains("ROW") || t.contains("LAT") || t.contains("引体") || t.contains("下拉") || t.contains("划船") {
-            hit("back", 1.0, r);
-            hit("biceps", 0.55, r);
-            hit("shoulders", 0.35, r);
-        } else if t.contains("SHOULDER") || t.contains("OVERHEAD") || t.contains("LATERAL") || t.contains("肩推") || t.contains("推举") || t.contains("平举") {
-            hit("shoulders", 1.0, r);
-            hit("triceps", 0.50, r);
-        } else if t.contains("SQUAT") || t.contains("LEG_PRESS") || t.contains("LUNGE") || t.contains("深蹲") || t.contains("腿举") || t.contains("弓步") {
-            hit("quads", 1.0, r);
-            hit("glutes", 0.75, r);
-            hit("hamstrings", 0.45, r);
-            hit("core", 0.30, r);
-        } else if t.contains("DEADLIFT") || t.contains("HIP") || t.contains("CURL_LEG") || t.contains("硬拉") {
-            hit("hamstrings", 1.0, r);
-            hit("glutes", 0.90, r);
-            hit("back", 0.65, r);
-            hit("core", 0.45, r);
-        } else if t.contains("CALF") || t.contains("提踵") {
-            hit("calves", 1.0, r);
-        } else if t.contains("TRICEP") || t.contains("DIP") || t.contains("三头") || t.contains("臂屈伸") {
-            hit("triceps", 1.0, r);
-            hit("chest", 0.40, r);
-        } else if t.contains("CURL") || t.contains("BICEP") || t.contains("弯举") {
-            hit("biceps", 1.0, r);
-        } else if t.contains("PLANK") || t.contains("CRUNCH") || t.contains("CORE") || t.contains("ABS") || t.contains("平板") || t.contains("卷腹") {
-            hit("core", 1.0, r);
-        } else {
-            hit("core", 0.60, r);
-            hit("shoulders", 0.50, r);
+        let mut seen_primary: HashSet<&'static str> = HashSet::new();
+        for &grp in primaries {
+            if seen_primary.insert(grp) {
+                *primary_sets.entry(grp).or_insert(0) += 1;
+                *total_sets.entry(grp).or_insert(0) += 1;
+                *reps_map.entry(grp).or_insert(0) += r;
+            }
+        }
+        let mut seen_secondary: HashSet<&'static str> = HashSet::new();
+        for &grp in secondaries {
+            if !seen_primary.contains(grp) && seen_secondary.insert(grp) {
+                *secondary_sets.entry(grp).or_insert(0) += 1;
+                *total_sets.entry(grp).or_insert(0) += 1;
+                *reps_map.entry(grp).or_insert(0) += r;
+            }
         }
     }
 
-    let peak = scores.values().copied().fold(1.0_f64, f64::max);
-    let mut out: Vec<MuscleActivation> = scores
+    let max_primary = primary_sets.values().copied().max().unwrap_or(1).max(1) as f64;
+    let max_secondary = secondary_sets.values().copied().max().unwrap_or(1).max(1) as f64;
+
+    let mut out: Vec<MuscleActivation> = total_sets
         .into_iter()
-        .filter(|(_, v)| *v > 0.0)
-        .map(|(grp, v)| {
-            let norm = (v / peak).clamp(0.22, 1.0);
+        .filter(|(_, sets)| *sets > 0)
+        .map(|(grp, sets)| {
+            let p_sets = *primary_sets.get(grp).unwrap_or(&0);
+            let s_sets = *secondary_sets.get(grp).unwrap_or(&0);
+            let is_primary = p_sets > 0;
+            let intensity = if is_primary {
+                (0.72 + 0.28 * ((p_sets as f64) / max_primary)).clamp(0.72, 1.0)
+            } else {
+                (0.34 + 0.20 * ((s_sets as f64) / max_secondary)).clamp(0.34, 0.54)
+            };
             MuscleActivation {
                 group: grp.to_string(),
-                intensity: norm,
-                sets_count: *sets.get(grp).unwrap_or(&1),
-                reps_count: *reps_map.get(grp).unwrap_or(&10),
-                is_primary: norm >= 0.62,
+                intensity,
+                sets_count: sets,
+                reps_count: *reps_map.get(grp).unwrap_or(&0),
+                is_primary,
             }
         })
         .collect();
-    out.sort_by(|a, b| b.intensity.partial_cmp(&a.intensity).unwrap_or(std::cmp::Ordering::Equal));
+
+    let rank = |g: &str| CANONICAL_ORDER.iter().position(|&c| c == g).unwrap_or(99);
+    out.sort_by(|a, b| {
+        b.is_primary
+            .cmp(&a.is_primary)
+            .then_with(|| b.sets_count.cmp(&a.sets_count))
+            .then_with(|| b.reps_count.cmp(&a.reps_count))
+            .then_with(|| rank(&a.group).cmp(&rank(&b.group)))
+    });
     out
 }
 

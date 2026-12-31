@@ -1213,16 +1213,21 @@ async fn hydrate_strength_activity_sets(
             continue;
         }
         active_num += 1;
-        let cat = row
+        let first_ex = row
             .get("exercises")
             .and_then(|e| e.as_array())
-            .and_then(|a| a.first())
+            .and_then(|a| a.first());
+        let cat = first_ex
             .and_then(|o| j_str(o.get("category")))
-            .unwrap_or_else(|| "STRENGTH".into());
-        let prob = row
-            .get("exercises")
-            .and_then(|e| e.as_array())
-            .and_then(|a| a.first())
+            .map(|s| s.trim().to_string())
+            .filter(|s| !s.is_empty())
+            .unwrap_or_else(|| "UNKNOWN".into());
+        let ex_name_raw = first_ex
+            .and_then(|o| j_str(o.get("name")))
+            .map(|s| s.trim().to_string())
+            .filter(|s| !s.is_empty())
+            .unwrap_or_default();
+        let prob = first_ex
             .and_then(|o| j_f64(o.get("probability")))
             .unwrap_or(90.0);
         let wt_raw = j_f64(row.get("weight")).unwrap_or(0.0);
@@ -1234,7 +1239,12 @@ async fn hydrate_strength_activity_sets(
         let reps = j_i32(row.get("repetitionCount")).unwrap_or(10).max(0);
         let work_s = j_f64(row.get("duration")).unwrap_or(35.0).round() as i32;
         total_vol += wt_kg * (reps as f64);
-        tok_pairs.push((cat.clone(), reps));
+        let muscle_tok = if ex_name_raw.is_empty() {
+            cat.clone()
+        } else {
+            format!("{cat} {ex_name_raw}")
+        };
+        tok_pairs.push((muscle_tok, reps));
         items.push(StrengthSetItem {
             id: active_num,
             set_number_text: format!("#{active_num:02}"),
@@ -3313,15 +3323,7 @@ pub async fn fetch_full_telemetry_with_cache(
                 m
             };
 
-            let activations = if category == "strength" {
-                compute_muscle_activations(&[
-                    ("BENCH_PRESS".into(), (reps_cnt / 3).max(12)),
-                    ("LAT_PULLDOWN".into(), (reps_cnt / 3).max(12)),
-                    ("SHOULDER_PRESS".into(), (reps_cnt / 4).max(10)),
-                ])
-            } else {
-                vec![]
-            };
+            let activations: Vec<MuscleActivation> = vec![];
 
             if let Ok(parsed_date) = NaiveDate::parse_from_str(&iso_d, "%Y-%m-%d") {
                 weekly_vol_inputs.push((parsed_date, category, dist_km, dur_sec));
@@ -3434,9 +3436,12 @@ pub async fn fetch_full_telemetry_with_cache(
                     if old.total_reps > 0 {
                         act.total_reps = old.total_reps;
                     }
-                    if !old.muscle_activations.is_empty() {
-                        act.muscle_activations = old.muscle_activations.clone();
-                    }
+                    let pairs: Vec<(String, i32)> = act
+                        .strength_sets
+                        .iter()
+                        .map(|s| (format!("{} {}", s.raw_category, s.exercise_name), s.reps_count))
+                        .collect();
+                    act.muscle_activations = compute_muscle_activations(&pairs);
                     if !old.metrics.is_empty() && act.category == "strength" {
                         act.metrics = old.metrics.clone();
                     }
@@ -4311,6 +4316,36 @@ mod tests {
         ]);
         assert!(muscles.iter().any(|m| m.group == "chest" && m.is_primary));
         assert!(muscles.iter().any(|m| m.group == "back" && m.is_primary));
+
+        // Exact Garmin Connect parity regression: 18 UNKNOWN + 7 SQUAT + 2 ROW
+        let mut mixed: Vec<(String, i32)> = (0..18).map(|_| ("UNKNOWN".to_string(), 12)).collect();
+        mixed.extend((0..7).map(|_| ("SQUAT".to_string(), 12)));
+        mixed.extend((0..2).map(|_| ("ROW".to_string(), 6)));
+        let mixed_muscles = compute_muscle_activations(&mixed);
+        let primaries: Vec<&str> = mixed_muscles
+            .iter()
+            .filter(|m| m.is_primary)
+            .map(|m| m.group.as_str())
+            .collect();
+        let secondaries: Vec<&str> = mixed_muscles
+            .iter()
+            .filter(|m| !m.is_primary)
+            .map(|m| m.group.as_str())
+            .collect();
+        assert!(primaries.contains(&"quads"));
+        assert!(primaries.contains(&"glutes"));
+        assert!(primaries.contains(&"back"));
+        assert_eq!(primaries.len(), 3);
+        assert!(secondaries.contains(&"hamstrings"));
+        assert!(secondaries.contains(&"lowerBack"));
+        assert!(secondaries.contains(&"shoulders"));
+        assert!(secondaries.contains(&"biceps"));
+        assert_eq!(secondaries.len(), 4);
+        assert!(!mixed_muscles.iter().any(|m| m.group == "core" || m.group == "forearms" || m.group == "chest"));
+        assert_eq!(
+            mixed_muscles.iter().find(|m| m.group == "back").unwrap().sets_count,
+            2
+        );
     }
 
     #[test]

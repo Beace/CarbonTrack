@@ -23,6 +23,7 @@ import {
   AgentSession,
   AgentStorageStatus,
   AgentTraceStep,
+  AppMetaInfo,
   AppearanceMode,
   BleHrStatus,
   DesignPreferences,
@@ -33,22 +34,27 @@ import {
   MetricTimeRange,
   MetricTrendDataset,
   TelemetrySnapshot,
+  UpdateCheckResult,
+  UpdateProgressEvent,
   WorkspaceTab,
 } from "./types";
 import { localizeText, metricTitle, resolveLanguage, tr } from "./i18n";
 import {
   cancelAgentRun,
   captureNativeWebviewPng,
+  checkAppUpdate,
   deleteAgentSession,
   ensureActivityDetails,
   exitAfterCapture,
   getAgentConfig,
   getAgentStorageStatus,
+  getAppMeta,
   getBleHrStatus,
   getCaptureConfig,
   getCaptureLang,
   getInitialSnapshot,
   getMetricTrend,
+  installAppUpdate,
   listAgentSessions,
   logWeight,
   openAgentStorageFolder,
@@ -62,9 +68,11 @@ import {
   subscribeBleHrUpdates,
   subscribeGarminSsoEvents,
   subscribeNavigateTab,
+  subscribeOpenAboutUpdate,
   subscribePreferencesShortcut,
   subscribeSyncState,
   subscribeTelemetryUpdated,
+  subscribeUpdateProgress,
   syncTelemetry,
   syncTelemetryIfStale,
   updateHydration,
@@ -194,6 +202,14 @@ export default function App() {
   const [showCmdOverlay, setShowCmdOverlay] = useState(false);
   const cmdHoldTimerRef = useRef<number | null>(null);
 
+  // App Metadata & Native Auto-Updater State
+  const [appMeta, setAppMeta] = useState<AppMetaInfo | null>(null);
+  const [updateResult, setUpdateResult] = useState<UpdateCheckResult | null>(null);
+  const [checkingUpdate, setCheckingUpdate] = useState(false);
+  const [installingUpdate, setInstallingUpdate] = useState(false);
+  const [updateProgress, setUpdateProgress] = useState<UpdateProgressEvent | null>(null);
+  const checkingUpdateRef = useRef(false);
+
   // Lightweight AI Coach Agent State (Local + iCloud Drive Persisted)
   const [agentConfig, setAgentConfig] = useState<AgentConfig | null>(null);
   const [agentStorageStatus, setAgentStorageStatus] = useState<AgentStorageStatus | null>(null);
@@ -243,6 +259,57 @@ export default function App() {
     setToast(msg);
     setTimeout(() => setToast((cur) => (cur === msg ? null : cur)), 2800);
   }, []);
+
+  const handleCheckUpdate = useCallback(
+    async (silent = false) => {
+      if (checkingUpdateRef.current) return;
+      checkingUpdateRef.current = true;
+      setCheckingUpdate(true);
+      try {
+        const res = await checkAppUpdate();
+        setUpdateResult(res);
+        if (!silent) {
+          if (res.status === "available" && res.latestVersion) {
+            showToast(
+              tr(
+                lang,
+                `发现新版本 v${res.latestVersion}`,
+                `CarbonTrack v${res.latestVersion} is available`
+              )
+            );
+          } else if (res.status === "up_to_date") {
+            showToast(tr(lang, "当前已是最新版本", "CarbonTrack is up to date"));
+          } else if (res.status === "error") {
+            showToast(tr(lang, "检查更新失败，请稍后重试", "Failed to check for updates"));
+          }
+        }
+      } catch (e) {
+        if (!silent) showToast(String(e));
+      } finally {
+        checkingUpdateRef.current = false;
+        setCheckingUpdate(false);
+      }
+    },
+    [lang, showToast]
+  );
+
+  const handleInstallUpdate = useCallback(async () => {
+    if (installingUpdate) return;
+    setInstallingUpdate(true);
+    setUpdateProgress({
+      phase: "downloading",
+      downloadedBytes: 0,
+      totalBytes: null,
+      percent: 0,
+      message: null,
+    });
+    try {
+      await installAppUpdate();
+    } catch (e) {
+      setInstallingUpdate(false);
+      showToast(String(e));
+    }
+  }, [installingUpdate, showToast]);
 
   useEffect(() => {
     document.documentElement.setAttribute("data-theme", isDarkResolved ? "dark" : "light");
@@ -767,13 +834,44 @@ export default function App() {
 
   useEffect(() => {
     let unlisten: (() => void) | null = null;
+    let unAbout: (() => void) | null = null;
+    let unProg: (() => void) | null = null;
+    getAppMeta()
+      .then((meta) => setAppMeta(meta))
+      .catch(() => {});
     subscribePreferencesShortcut(togglePreferencesModal).then((u) => {
       unlisten = u;
     });
+    subscribeOpenAboutUpdate(() => {
+      setSettingsInitialSection("about");
+      setShowAccountModal(true);
+      void handleCheckUpdate(false);
+    }).then((u) => {
+      unAbout = u;
+    });
+    subscribeUpdateProgress((ev) => {
+      setUpdateProgress(ev);
+      if (ev.phase === "error") {
+        setInstallingUpdate(false);
+      }
+    }).then((u) => {
+      unProg = u;
+    });
     return () => {
       if (unlisten) unlisten();
+      if (unAbout) unAbout();
+      if (unProg) unProg();
     };
-  }, [togglePreferencesModal]);
+  }, [togglePreferencesModal, handleCheckUpdate]);
+
+  // Silent background update check shortly after launch
+  useEffect(() => {
+    if (isCaptureMode || !appPrefs.autoCheckUpdates) return;
+    const timer = window.setTimeout(() => {
+      void handleCheckUpdate(true);
+    }, 4500);
+    return () => window.clearTimeout(timer);
+  }, [isCaptureMode, appPrefs.autoCheckUpdates, handleCheckUpdate]);
 
   useEffect(() => {
     const isMac = isMacPlatform();
@@ -1156,6 +1254,9 @@ export default function App() {
             onToggleBleHr={handleToggleBleHr}
             shortcuts={shortcuts}
             showCmdOverlay={showCmdOverlay}
+            updateAvailableVersion={
+              updateResult?.status === "available" ? updateResult.latestVersion : null
+            }
           />
 
           {/* Main Desktop Workspace Area */}
@@ -3950,6 +4051,13 @@ export default function App() {
               onToggleBleHr={handleToggleBleHr}
               onNotify={showToast}
               onSnapshotUpdated={(next) => setSnapshot(next)}
+              appMeta={appMeta}
+              updateResult={updateResult}
+              checkingUpdate={checkingUpdate}
+              installingUpdate={installingUpdate}
+              updateProgress={updateProgress}
+              onCheckUpdate={() => void handleCheckUpdate(false)}
+              onInstallUpdate={() => void handleInstallUpdate()}
               onClose={() => setShowAccountModal(false)}
             />
           )
@@ -4013,6 +4121,13 @@ export default function App() {
                 onToggleBleHr={handleToggleBleHr}
                 onNotify={showToast}
                 onSnapshotUpdated={(next) => setSnapshot(next)}
+                appMeta={appMeta}
+                updateResult={updateResult}
+                checkingUpdate={checkingUpdate}
+                installingUpdate={installingUpdate}
+                updateProgress={updateProgress}
+                onCheckUpdate={() => void handleCheckUpdate(false)}
+                onInstallUpdate={() => void handleInstallUpdate()}
                 onClose={() => setShowAccountModal(false)}
               />
             )}

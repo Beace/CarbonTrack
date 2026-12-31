@@ -28,6 +28,8 @@ export interface AppBehaviorPrefs {
   foregroundStaleSeconds: 60 | 90 | 180 | 300;
   /** Live 1Hz BLE oscilloscope horizontal time span (seconds) */
   bleWindowSeconds: 30 | 45 | 60;
+  /** Silently check GitHub Releases / updater manifest shortly after launch */
+  autoCheckUpdates: boolean;
 }
 
 export const DEFAULT_SHORTCUTS: ShortcutMap = {
@@ -46,6 +48,7 @@ export const DEFAULT_APP_BEHAVIOR_PREFS: AppBehaviorPrefs = {
   autoSyncOnLaunch: true,
   foregroundStaleSeconds: 90,
   bleWindowSeconds: 45,
+  autoCheckUpdates: true,
 };
 
 const SHORTCUTS_STORAGE_KEY = "carbontrack.shortcuts.v1";
@@ -116,6 +119,10 @@ export function loadAppBehaviorPrefs(): AppBehaviorPrefs {
         bleWin === 30 || bleWin === 45 || bleWin === 60
           ? bleWin
           : DEFAULT_APP_BEHAVIOR_PREFS.bleWindowSeconds,
+      autoCheckUpdates:
+        typeof parsed.autoCheckUpdates === "boolean"
+          ? parsed.autoCheckUpdates
+          : DEFAULT_APP_BEHAVIOR_PREFS.autoCheckUpdates,
     };
   } catch {
     return { ...DEFAULT_APP_BEHAVIOR_PREFS };

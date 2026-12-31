@@ -87,18 +87,19 @@ jobs:
             artifact_paths: |
               desktop/src-tauri/target/release/bundle/dmg/*.dmg
               desktop/src-tauri/target/release/bundle/macos/*.app
+              desktop/src-tauri/target/release/bundle/macos/*.app.tar.gz*
           - label: Windows x64 (NSIS)
             os: windows-latest
             bundles: "nsis"
             artifact_name: CarbonTrack-Desktop-Windows-x64
             artifact_paths: |
-              desktop/src-tauri/target/release/bundle/nsis/*.exe
+              desktop/src-tauri/target/release/bundle/nsis/*.exe*
           - label: Linux x64 (DEB)
             os: ubuntu-latest
             bundles: "deb"
             artifact_name: CarbonTrack-Desktop-Linux-x64
             artifact_paths: |
-              desktop/src-tauri/target/release/bundle/deb/*.deb
+              desktop/src-tauri/target/release/bundle/deb/*.deb*
 
     runs-on: ${{ matrix.os }}
     steps:
@@ -141,14 +142,19 @@ jobs:
         working-directory: desktop
         run: npx tauri build --bundles ${{ matrix.bundles }}
 
-      - name: Embed native macOS WidgetKit extension & package DMG
+      - name: Embed native macOS WidgetKit extension, package DMG & sign updater tarball
         if: runner.os == 'macOS'
         working-directory: desktop
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
         run: |
           APP_PATH="src-tauri/target/release/bundle/macos/CarbonTrack.app"
           VERSION="$(node -p "require('./src-tauri/tauri.conf.json').version")"
           chmod +x macos-widgets/build_widgets.sh
           ./macos-widgets/build_widgets.sh "$APP_PATH" "-"
+
+          # Package DMG installer
           mkdir -p src-tauri/target/release/bundle/dmg
           STAGE_DIR="$(mktemp -d)"
           cp -R "$APP_PATH" "$STAGE_DIR/CarbonTrack.app"
@@ -158,6 +164,44 @@ jobs:
             -ov -format UDZO \
             "src-tauri/target/release/bundle/dmg/CarbonTrack_${VERSION}_aarch64.dmg"
           rm -rf "$STAGE_DIR"
+
+          # Package WidgetKit-embedded .app.tar.gz for Tauri v2 in-app updater
+          UPDATER_TAR="src-tauri/target/release/bundle/macos/CarbonTrack_${VERSION}_aarch64.app.tar.gz"
+          COPYFILE_DISABLE=1 tar -czf "$UPDATER_TAR" -C "src-tauri/target/release/bundle/macos" "CarbonTrack.app"
+          if [ -n "$TAURI_SIGNING_PRIVATE_KEY" ]; then
+            npx tauri signer sign --app-version "$VERSION" "$UPDATER_TAR"
+          fi
+
+      - name: Sign Windows updater installer (NSIS)
+        if: runner.os == 'Windows'
+        working-directory: desktop
+        shell: pwsh
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+        run: |
+          if (-not [string]::IsNullOrEmpty($env:TAURI_SIGNING_PRIVATE_KEY)) {
+            $version = (Get-Content -Raw "src-tauri/tauri.conf.json" | ConvertFrom-Json).version
+            $exe = Get-ChildItem "src-tauri/target/release/bundle/nsis/*.exe" | Select-Object -First 1
+            if ($exe) {
+              npx tauri signer sign --app-version $version $exe.FullName
+            }
+          }
+
+      - name: Sign Linux updater package (DEB)
+        if: runner.os == 'Linux'
+        working-directory: desktop
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+        run: |
+          if [ -n "$TAURI_SIGNING_PRIVATE_KEY" ]; then
+            VERSION="$(node -p "require('./src-tauri/tauri.conf.json').version")"
+            DEB_FILE="$(ls src-tauri/target/release/bundle/deb/*.deb | head -n 1)"
+            if [ -n "$DEB_FILE" ]; then
+              npx tauri signer sign --app-version "$VERSION" "$DEB_FILE"
+            fi
+          fi
 
       - name: Upload Desktop installer artifact
         uses: actions/upload-artifact@v4
@@ -180,10 +224,70 @@ jobs:
         with:
           path: release-artifacts
 
-      - name: Collect installers
+      - name: Collect installers & generate signed latest.json
+        env:
+          RELEASE_TAG: ${{ github.ref_name }}
+          REPO_SLUG: ${{ github.repository }}
         run: |
           mkdir -p dist-release
-          find release-artifacts -type f \( -name "*.dmg" -o -name "*.exe" -o -name "*.deb" \) -exec cp {} dist-release/ \;
+          find release-artifacts -type f \( \
+            -name "*.dmg" -o \
+            -name "*.exe" -o \
+            -name "*.exe.sig" -o \
+            -name "*.deb" -o \
+            -name "*.deb.sig" -o \
+            -name "*.app.tar.gz" -o \
+            -name "*.app.tar.gz.sig" \
+          \) -exec cp {} dist-release/ \;
+
+          python3 - <<'PY'
+          import datetime, glob, json, os
+
+          tag = os.environ["RELEASE_TAG"]
+          repo = os.environ["REPO_SLUG"]
+          version = tag.lstrip("vV")
+          base_url = f"https://github.com/{repo}/releases/download/{tag}"
+
+          def load_signed(pattern):
+              for sig_path in sorted(glob.glob(os.path.join("dist-release", pattern))):
+                  artifact_path = sig_path[:-4]
+                  if os.path.exists(artifact_path):
+                      sig = open(sig_path, "r", encoding="utf-8").read().strip()
+                      filename = os.path.basename(artifact_path)
+                      return {
+                          "signature": sig,
+                          "url": f"{base_url}/{filename}",
+                      }
+              return None
+
+          platforms = {}
+          mac_entry = load_signed("*.app.tar.gz.sig")
+          if mac_entry:
+              platforms["darwin-aarch64"] = mac_entry
+          win_entry = load_signed("*.exe.sig")
+          if win_entry:
+              platforms["windows-x86_64"] = win_entry
+              platforms["windows-x86_64-nsis"] = win_entry
+          linux_entry = load_signed("*.deb.sig")
+          if linux_entry:
+              platforms["linux-x86_64"] = linux_entry
+              platforms["linux-x86_64-deb"] = linux_entry
+
+          if platforms:
+              manifest = {
+                  "version": version,
+                  "notes": f"CarbonTrack Desktop v{version} is now available. View full release notes on GitHub.",
+                  "pub_date": datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+                  "platforms": platforms,
+              }
+              out_path = os.path.join("dist-release", "latest.json")
+              with open(out_path, "w", encoding="utf-8") as f:
+                  json.dump(manifest, f, indent=2)
+              print("Generated dist-release/latest.json:")
+              print(json.dumps(manifest, indent=2))
+          else:
+              print("No .sig files found; skipping latest.json generation.")
+          PY
           ls -lh dist-release
 
       - name: Attach installers to GitHub Release
