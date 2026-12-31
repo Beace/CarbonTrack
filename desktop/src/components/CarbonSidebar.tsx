@@ -2,6 +2,7 @@ import React, { useMemo } from "react";
 import {
   Activity,
   ArrowUpRight,
+  Bluetooth,
   Bot,
   Settings,
   Sparkles,
@@ -10,6 +11,7 @@ import {
   Watch,
 } from "lucide-react";
 import {
+  BleHrStatus,
   HomeMetricKind,
   ResolvedLanguage,
   TelemetrySnapshot,
@@ -100,6 +102,8 @@ export function CarbonSidebar({
   onOpenCalendarHub,
   onOpenMetricCockpit,
   onOpenPreferences,
+  bleHr,
+  onToggleBleHr,
 }: {
   snapshot: TelemetrySnapshot;
   lang: ResolvedLanguage;
@@ -119,6 +123,8 @@ export function CarbonSidebar({
   onOpenCalendarHub: () => void;
   onOpenMetricCockpit: (kind: HomeMetricKind, accentColor: string, unit: string) => void;
   onOpenPreferences: (section: "design" | "account" | "ai") => void;
+  bleHr?: BleHrStatus | null;
+  onToggleBleHr?: () => void;
 }) {
   const now = new Date();
   const todayIso = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(
@@ -350,7 +356,7 @@ export function CarbonSidebar({
         {/* Zone 1: Editorial Brand Header */}
         <div
           data-tauri-drag-region
-          className="flex items-center justify-between px-1 mb-3 shrink-0"
+          className="flex items-center px-1 mb-3 shrink-0"
         >
           <div className="flex items-center gap-2.5 min-w-0 pointer-events-none">
             <img
@@ -362,32 +368,6 @@ export function CarbonSidebar({
               CarbonTrack
             </span>
           </div>
-
-          <button
-            type="button"
-            onClick={() => onOpenPreferences("account")}
-            title={tr(lang, "佳明连接与服务区设置", "Garmin Region & Account")}
-            className="px-2 py-0.5 rounded-md border text-[10px] mono font-semibold flex items-center gap-1.5 cursor-pointer carbon-press shrink-0"
-            style={{
-              background: "var(--surface)",
-              borderColor: "var(--outline)",
-              color: snapshot.isConnected ? "var(--secondary)" : "var(--tertiary)",
-            }}
-          >
-            <span
-              className="w-1.5 h-1.5 rounded-full"
-              style={{
-                background: snapshot.isConnected ? "var(--secondary)" : "var(--tertiary)",
-              }}
-            />
-            <span>
-              {!snapshot.isConnected
-                ? "DEMO"
-                : snapshot.region === "global"
-                ? "GLOBAL"
-                : "CN"}
-            </span>
-          </button>
         </div>
 
         {/* Zone 2: 28-Day Training Rhythm Heatmap (No Readiness/ACWR duplication!) */}
@@ -721,10 +701,17 @@ export function CarbonSidebar({
           </div>
         </button>
 
-        {/* User Profile & Watch Pod */}
-        <button
-          type="button"
+        {/* User Profile & Watch Pod (with integrated Watch BLE Heart Rate toggle) */}
+        <div
           onClick={() => onOpenPreferences(snapshot.isConnected ? "design" : "account")}
+          role="button"
+          tabIndex={0}
+          onKeyDown={(e) => {
+            if (e.key === "Enter" || e.key === " ") {
+              e.preventDefault();
+              onOpenPreferences(snapshot.isConnected ? "design" : "account");
+            }
+          }}
           title={tr(lang, "打开偏好设置 (⌘,)", "Open Preferences (⌘,)")}
           className="w-full flex items-center gap-2.5 p-2.5 rounded-xl border text-left cursor-pointer carbon-press"
           style={{ background: "var(--surface)", borderColor: "var(--outline)" }}
@@ -760,27 +747,102 @@ export function CarbonSidebar({
             <div className="text-[13px] font-semibold truncate">
               {localizeText(snapshot.userFullName.split("·")[0].trim(), lang)}
             </div>
-            {snapshot.isConnected ? (
-              <div
-                className="text-[11px] mono flex items-center gap-1 mt-0.5"
-                style={{ color: "var(--text-sub)" }}
-              >
-                <Watch className="w-3 h-3 shrink-0" style={{ color: "var(--secondary)" }} />
-                <span className="truncate">
-                  {localizeText(snapshot.deviceShortLabel || snapshot.deviceModelCode, lang)}
-                </span>
-              </div>
-            ) : (
-              <div
-                className="text-[10.5px] mono flex items-center gap-1 mt-0.5"
-                style={{ color: "var(--tertiary)" }}
-              >
-                <Watch className="w-3 h-3 shrink-0" style={{ color: "var(--tertiary)" }} />
-                <span className="truncate">
-                  {(snapshot.deviceModelCode || "FR255") + " · " + tr(lang, "未登录", "Sign in")}
-                </span>
-              </div>
-            )}
+            <div className="flex items-center gap-1.5 mt-0.5 min-w-0">
+              {snapshot.isConnected ? (
+                <div
+                  className="text-[11px] mono flex items-center gap-1 min-w-0"
+                  style={{ color: "var(--text-sub)" }}
+                >
+                  <Watch className="w-3 h-3 shrink-0" style={{ color: "var(--secondary)" }} />
+                  <span className="truncate">
+                    {localizeText(snapshot.deviceShortLabel || snapshot.deviceModelCode, lang)}
+                  </span>
+                </div>
+              ) : (
+                <div
+                  className="text-[10.5px] mono flex items-center gap-1 min-w-0"
+                  style={{ color: "var(--tertiary)" }}
+                >
+                  <Watch className="w-3 h-3 shrink-0" style={{ color: "var(--tertiary)" }} />
+                  <span className="truncate">
+                    {(snapshot.deviceModelCode || "FR255") + " · " + tr(lang, "未登录", "Sign in")}
+                  </span>
+                </div>
+              )}
+
+              {onToggleBleHr && (() => {
+                const isLive = Boolean(bleHr?.isStreaming && bleHr.liveBpm != null);
+                const isScanning = Boolean(bleHr?.isListening && !isLive);
+                const isDenied = bleHr?.state === "unauthorized";
+                return (
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      onToggleBleHr();
+                    }}
+                    title={
+                      isLive
+                        ? tr(
+                            lang,
+                            `蓝牙实时心率直连中 (${bleHr?.liveBpm} bpm${bleHr?.latestRrMs ? ` · RR ${bleHr.latestRrMs}ms` : ""}) · 点击停止`,
+                            `1Hz BLE Live HR (${bleHr?.liveBpm} bpm${bleHr?.latestRrMs ? ` · RR ${bleHr.latestRrMs}ms` : ""}) · Click to stop`
+                          )
+                        : isScanning
+                        ? tr(
+                            lang,
+                            "正在监听手表「心率推送」(BLE 0x180D) · 点击停止",
+                            "Scanning watch HR Broadcast (BLE 0x180D) · Click to stop"
+                          )
+                        : isDenied
+                        ? tr(
+                            lang,
+                            "蓝牙权限未开启 · 请在系统设置中授权 CarbonTrack",
+                            "Bluetooth permission denied · Enable in System Settings"
+                          )
+                        : tr(
+                            lang,
+                            "点击开启手表 1Hz 蓝牙实时心率 (BLE 0x180D)",
+                            "Connect 1Hz BLE Live Heart Rate (0x180D)"
+                          )
+                    }
+                    aria-label={tr(lang, "切换蓝牙实时心率", "Toggle BLE Live Heart Rate")}
+                    className="relative w-5 h-5 rounded-md border flex items-center justify-center shrink-0 cursor-pointer carbon-press"
+                    style={{
+                      background: isLive
+                        ? "rgba(255, 85, 65, 0.16)"
+                        : isScanning
+                        ? "rgba(61, 214, 156, 0.14)"
+                        : isDenied
+                        ? "rgba(245, 158, 11, 0.14)"
+                        : "var(--surface-hi)",
+                      borderColor: isLive
+                        ? "rgba(255, 85, 65, 0.48)"
+                        : isScanning
+                        ? "rgba(61, 214, 156, 0.38)"
+                        : isDenied
+                        ? "rgba(245, 158, 11, 0.42)"
+                        : "var(--outline)",
+                      color: isLive
+                        ? "var(--hr)"
+                        : isScanning
+                        ? "var(--secondary)"
+                        : isDenied
+                        ? "var(--tertiary)"
+                        : "var(--text-muted)",
+                    }}
+                  >
+                    <Bluetooth className={`w-3 h-3 ${isScanning ? "animate-pulse" : ""}`} />
+                    {isLive && (
+                      <span
+                        className="absolute -top-0.5 -right-0.5 w-1.5 h-1.5 rounded-full animate-pulse"
+                        style={{ background: "var(--hr)" }}
+                      />
+                    )}
+                  </button>
+                );
+              })()}
+            </div>
           </div>
           <span
             className="w-7 h-7 rounded-lg flex items-center justify-center shrink-0 border"
@@ -792,7 +854,7 @@ export function CarbonSidebar({
           >
             <Settings className="w-3.5 h-3.5" />
           </span>
-        </button>
+        </div>
       </div>
     </aside>
   );

@@ -4,8 +4,6 @@ import {
   ArrowUpRight,
   Award,
   Bike,
-  Bluetooth,
-  Bot,
   Calendar,
   Download,
   Dumbbell,
@@ -1054,6 +1052,8 @@ export default function App() {
               setSettingsInitialSection(sec);
               setShowAccountModal(true);
             }}
+            bleHr={bleHr}
+            onToggleBleHr={handleToggleBleHr}
           />
 
           {/* Main Desktop Workspace Area */}
@@ -1094,112 +1094,6 @@ export default function App() {
               </div>
 
               <div className="flex items-center gap-2">
-                {/* 1Hz BLE Live Heart Rate Pill */}
-                <button
-                  type="button"
-                  onClick={handleToggleBleHr}
-                  title={
-                    bleHr?.isStreaming
-                      ? tr(
-                          lang,
-                          `${bleHr.deviceName || "Garmin"} 1Hz 实时心率${bleHr.latestRrMs ? ` · RR ${bleHr.latestRrMs}ms` : ""} · 点击停止监听`,
-                          `${bleHr.deviceName || "Garmin"} 1Hz BLE Live HR${bleHr.latestRrMs ? ` · RR ${bleHr.latestRrMs}ms` : ""} · Click to stop`
-                        )
-                      : bleHr?.isListening
-                      ? tr(
-                          lang,
-                          "正在扫描佳明手表「心率推送」(BLE 0x180D) · 点击停止",
-                          "Scanning for Garmin HR Broadcast (BLE 0x180D) · Click to stop"
-                        )
-                      : bleHr?.state === "unauthorized"
-                      ? tr(
-                          lang,
-                          "蓝牙权限未开启 · 请在系统设置中授权 CarbonTrack",
-                          "Bluetooth permission denied · Enable in System Settings"
-                        )
-                      : tr(
-                          lang,
-                          "点击开启 1Hz 蓝牙实时心率接收（手表需开启「心率推送」）",
-                          "Start 1Hz BLE Live Heart Rate (enable Broadcast HR on watch)"
-                        )
-                  }
-                  className="px-3 py-1 rounded-full border text-[11.5px] font-medium flex items-center gap-1.5 cursor-pointer carbon-press"
-                  style={{
-                    background: bleHr?.isStreaming
-                      ? "rgba(255, 85, 65, 0.14)"
-                      : bleHr?.isListening
-                      ? "rgba(61, 214, 156, 0.10)"
-                      : "var(--surface)",
-                    borderColor: bleHr?.isStreaming
-                      ? "rgba(255, 85, 65, 0.48)"
-                      : bleHr?.isListening
-                      ? "rgba(61, 214, 156, 0.36)"
-                      : bleHr?.state === "unauthorized"
-                      ? "rgba(245, 158, 11, 0.45)"
-                      : "var(--outline)",
-                    color: bleHr?.isStreaming
-                      ? "var(--hr)"
-                      : bleHr?.isListening
-                      ? "var(--secondary)"
-                      : bleHr?.state === "unauthorized"
-                      ? "var(--tertiary)"
-                      : "var(--text-sub)",
-                  }}
-                >
-                  {bleHr?.isStreaming && bleHr.liveBpm != null ? (
-                    <>
-                      <span
-                        className="w-2 h-2 rounded-full animate-pulse shrink-0"
-                        style={{ background: "var(--hr)" }}
-                      />
-                      <span className="mono font-bold">{bleHr.liveBpm} bpm</span>
-                      <span className="mono text-[10px] opacity-80">
-                        {bleHr.deviceName || "BLE"}
-                      </span>
-                    </>
-                  ) : bleHr?.isListening ? (
-                    <>
-                      <Bluetooth className="w-3.5 h-3.5 animate-pulse" />
-                      <span>
-                        {bleHr.state === "connecting"
-                          ? tr(lang, "连接手表…", "Connecting…")
-                          : tr(lang, "监听心率推送…", "Scanning 180D…")}
-                      </span>
-                    </>
-                  ) : bleHr?.state === "unauthorized" ? (
-                    <>
-                      <Bluetooth className="w-3.5 h-3.5" />
-                      <span>{tr(lang, "蓝牙未授权", "BT Denied")}</span>
-                    </>
-                  ) : (
-                    <>
-                      <Bluetooth className="w-3.5 h-3.5 opacity-80" />
-                      <span>{tr(lang, "实时心率", "BLE HR")}</span>
-                    </>
-                  )}
-                </button>
-
-                {activeTab !== "coach" && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setNavViaKeyboard(false);
-                      setActiveTab("coach");
-                    }}
-                    title={tr(lang, "打开 AI 教练分析 (⌘5 / ⌘J)", "Open AI Coach Analysis (⌘5)")}
-                    className="px-3 py-1 rounded-full border text-[11.5px] font-medium flex items-center gap-1.5 cursor-pointer carbon-press"
-                    style={{
-                      background: "var(--surface)",
-                      borderColor: "rgba(61, 214, 156, 0.34)",
-                      color: "var(--secondary)",
-                    }}
-                  >
-                    <Bot className="w-3.5 h-3.5" />
-                    <span>{tr(lang, "AI 分析", "AI Analyze")}</span>
-                    <span className="mono text-[10px] opacity-70">⌘5</span>
-                  </button>
-                )}
-
                 <div
                   className="flex items-center gap-2 pl-3 pr-1 py-1 rounded-full border"
                   style={{ background: "var(--surface)", borderColor: "var(--outline)" }}
@@ -1215,9 +1109,6 @@ export default function App() {
                       }}
                     />
                     <span>{latestSyncLabel}</span>
-                    {snapshot.isConnected && (
-                      <span className="opacity-60">· {regionDomain}</span>
-                    )}
                   </span>
                   <span className="w-[1px] h-3.5" style={{ background: "var(--outline)" }} />
                   <button
@@ -1312,7 +1203,6 @@ export default function App() {
                   setActiveTab("hub");
                 }}
                 bleHr={bleHr}
-                onToggleBleHr={handleToggleBleHr}
               />
             )}
 

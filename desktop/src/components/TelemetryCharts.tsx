@@ -512,6 +512,516 @@ export function ExpandChartButton({
 /**
  * Animated True-Pixel Spline Sparkline (supports fixed height OR `fillContainer` zero-void card mode).
  */
+/**
+ * 60/120fps Retina Canvas Real-Time 1Hz BLE Heart Rate Oscilloscope.
+ * - Zero React re-renders per frame (`<0.2ms/frame` pure `requestAnimationFrame` canvas draw).
+ * - Continuous wall-clock PLL playhead with a ~1.25s jitter-absorption buffer:
+ *   completely eliminates 1Hz start-stop stuttering regardless of BLE arrival jitter.
+ * - Grows smoothly rightward at constant velocity for the first 45s, then transitions
+ *   seamlessly into a continuous silk-ribbon leftward glide across the 45s window.
+ * - Exponentially damped Y-axis & mean line + light display smoothing + non-overlapping labels.
+ */
+export function LiveHeartRateOscilloscope({
+  series,
+  sampleSeq,
+  color = "var(--hr)",
+  restingBpm,
+  meanPrefix = "均",
+  windowSlots = 45,
+}: {
+  series: number[];
+  sampleSeq: number;
+  color?: string;
+  restingBpm?: number;
+  meanPrefix?: string;
+  windowSlots?: number;
+}) {
+  const { ref, w, h } = useMeasuredSize(240, 116);
+  const canvasRef = useRef<HTMLCanvasElement | null>(null);
+
+  const reducedMotion =
+    typeof document !== "undefined" &&
+    (document.documentElement.getAttribute("data-motion") === "reduced" ||
+      (typeof window !== "undefined" &&
+        window.matchMedia?.("(prefers-reduced-motion: reduce)").matches));
+
+  // Keep latest props accessible to the imperative 120fps rAF loop without restarting it
+  const propsRef = useRef({
+    w,
+    h,
+    color,
+    restingBpm,
+    meanPrefix,
+    windowSlots,
+    reducedMotion,
+  });
+  propsRef.current = {
+    w,
+    h,
+    color,
+    restingBpm,
+    meanPrefix,
+    windowSlots,
+    reducedMotion,
+  };
+
+  // Continuous timestamped sample ring buffer + PLL playhead state
+  const engineRef = useRef<{
+    samples: Array<{ t: number; v: number }>;
+    lastSeq: number;
+    t0: number;
+    playhead: number;
+    yLow: number;
+    yHigh: number;
+    meanVal: number;
+    initialized: boolean;
+    lastFrameMs: number;
+  }>({
+    samples: [],
+    lastSeq: -1,
+    t0: 0,
+    playhead: 0,
+    yLow: 55,
+    yHigh: 85,
+    meanVal: 70,
+    initialized: false,
+    lastFrameMs: 0,
+  });
+
+  // Ingest incoming 1Hz BLE samples with monotonic high-resolution timestamps
+  useEffect(() => {
+    const eng = engineRef.current;
+    const now = performance.now();
+    const safeSeries =
+      series.length > 0 ? series : [restingBpm && restingBpm > 25 ? restingBpm : 68];
+
+    if (!eng.initialized || sampleSeq < eng.lastSeq || eng.samples.length === 0) {
+      // Seed historical samples spaced evenly 1000ms apart ending at `now`
+      const count = safeSeries.length;
+      const seeded: Array<{ t: number; v: number }> = safeSeries.map((v, i) => ({
+        t: now - (count - 1 - i) * 1000,
+        v,
+      }));
+      eng.samples = seeded;
+      eng.lastSeq = sampleSeq;
+      eng.t0 = seeded[0].t;
+      // Place playhead ~1.15s behind the latest sample if we already have >=2 samples
+      eng.playhead = count >= 2 ? Math.max(eng.t0, now - 1150) : eng.t0;
+      const mn = Math.min(...safeSeries);
+      const mx = Math.max(...safeSeries);
+      const mid = (mn + mx) / 2;
+      const span = Math.max(16, (mx - mn) * 1.45);
+      eng.yLow = Math.max(30, mid - span * 0.52);
+      eng.yHigh = Math.min(225, mid + span * 0.54);
+      eng.meanVal = safeSeries.reduce((a, b) => a + b, 0) / count;
+      eng.initialized = true;
+      eng.lastFrameMs = now;
+      return;
+    }
+
+    if (sampleSeq > eng.lastSeq) {
+      const latestVal = safeSeries[safeSeries.length - 1];
+      const prevT = eng.samples[eng.samples.length - 1]?.t ?? now - 1000;
+      // Guarantee strictly increasing timestamp even if two packets burst closely
+      const nextT = Math.max(now, prevT + 180);
+      eng.samples.push({ t: nextT, v: latestVal });
+      eng.lastSeq = sampleSeq;
+
+      // Trim samples older than window + 12s safety margin
+      const windowMs = Math.max(10, windowSlots) * 1000;
+      const cutoff = eng.playhead - windowMs - 12000;
+      while (eng.samples.length > windowSlots + 16 && eng.samples[0].t < cutoff) {
+        eng.samples.shift();
+      }
+    }
+  }, [series, sampleSeq, restingBpm, windowSlots]);
+
+  // Persistent 60/120fps Retina Canvas render loop
+  useEffect(() => {
+    let rafId = 0;
+
+    const resolveColor = (raw: string, el: HTMLElement | null): string => {
+      if (!raw.startsWith("var(") || !el) return raw;
+      const varName = raw.slice(4, -1).trim();
+      const computed = getComputedStyle(el).getPropertyValue(varName).trim();
+      return computed || "#ff5541";
+    };
+
+    const hexOrCssWithAlpha = (ctx: CanvasRenderingContext2D, cssColor: string, alpha: number) => {
+      ctx.save();
+      ctx.globalAlpha = alpha;
+      return cssColor;
+    };
+
+    let cachedThemeAt = 0;
+    let cachedTheme = {
+      strokeCss: "#ff5541",
+      textMain: "#f3f4f6",
+      textSub: "#989daa",
+      surfaceBg: "#14151a",
+      outlineSoft: "rgba(255,255,255,0.08)",
+      monoFont: "ui-monospace, SFMono-Regular, monospace",
+    };
+
+    const drawFrame = (now: number) => {
+      const canvas = canvasRef.current;
+      const container = ref.current;
+      const {
+        w: width,
+        h: height,
+        color: rawColor,
+        restingBpm: restBpm,
+        meanPrefix: mPrefix,
+        windowSlots: slots,
+        reducedMotion: isReduced,
+      } = propsRef.current;
+      const eng = engineRef.current;
+
+      if (!canvas || !container || width < 20 || height < 20 || eng.samples.length === 0) {
+        if (!isReduced) rafId = window.requestAnimationFrame(drawFrame);
+        return;
+      }
+
+      const dpr = Math.min(3, window.devicePixelRatio || 1);
+      const targetPxW = Math.round(width * dpr);
+      const targetPxH = Math.round(height * dpr);
+      if (canvas.width !== targetPxW || canvas.height !== targetPxH) {
+        canvas.width = targetPxW;
+        canvas.height = targetPxH;
+      }
+
+      const ctx = canvas.getContext("2d");
+      if (!ctx) return;
+
+      const dtMs =
+        eng.lastFrameMs > 0 ? Math.max(0, Math.min(48, now - eng.lastFrameMs)) : 16.67;
+      eng.lastFrameMs = now;
+
+      const samples = eng.samples;
+      const newest = samples[samples.length - 1];
+      const TARGET_LAG_MS = 1250;
+
+      // Soft PLL rate controller: keeps motion 100% continuous with zero pauses & zero snaps
+      if (isReduced) {
+        eng.playhead = newest.t;
+      } else if (samples.length === 1) {
+        eng.playhead = newest.t;
+      } else {
+        const lag = newest.t - eng.playhead;
+        let rate = 1.0;
+        if (lag > TARGET_LAG_MS + 1800) {
+          rate = Math.min(3.5, 1.0 + (lag - TARGET_LAG_MS) / 1400);
+        } else if (lag > TARGET_LAG_MS) {
+          rate = 1.0 + Math.min(0.18, (lag - TARGET_LAG_MS) / 2600);
+        } else if (lag > 180) {
+          rate = 0.76 + 0.24 * ((lag - 180) / Math.max(1, TARGET_LAG_MS - 180));
+        } else if (lag > 0) {
+          rate = 0.25 + 0.51 * (lag / 180);
+        } else {
+          rate = 0;
+        }
+        eng.playhead = Math.min(newest.t, eng.playhead + dtMs * rate);
+      }
+
+      const windowMs = Math.max(10, slots - 1) * 1000;
+      const isRolling = eng.playhead - eng.t0 >= windowMs;
+      const winStart = isRolling ? eng.playhead - windowMs : eng.t0;
+
+      // Light 3-tap binomial smoothing `[0.22, 0.56, 0.22]` on interior samples
+      const smoothVals: number[] = new Array(samples.length);
+      for (let i = 0; i < samples.length; i++) {
+        if (i === 0 || i === samples.length - 1) {
+          smoothVals[i] = samples[i].v;
+        } else {
+          smoothVals[i] =
+            samples[i - 1].v * 0.22 + samples[i].v * 0.56 + samples[i + 1].v * 0.22;
+        }
+      }
+
+      const evalAtTime = (t: number): number => {
+        if (t <= samples[0].t) return smoothVals[0];
+        if (t >= newest.t) return smoothVals[samples.length - 1];
+        let lo = 0;
+        let hi = samples.length - 1;
+        while (lo + 1 < hi) {
+          const mid = (lo + hi) >> 1;
+          if (samples[mid].t <= t) lo = mid;
+          else hi = mid;
+        }
+        const t0 = samples[lo].t;
+        const t1 = samples[hi].t;
+        const u = Math.max(0, Math.min(1, (t - t0) / Math.max(1, t1 - t0)));
+        const s = u * u * (3 - 2 * u);
+        return smoothVals[lo] + (smoothVals[hi] - smoothVals[lo]) * s;
+      };
+
+      let visMin = Infinity;
+      let visMax = -Infinity;
+      let visSum = 0;
+      let visCnt = 0;
+      let peakT = -1;
+      let peakVal = -Infinity;
+
+      for (let i = 0; i < samples.length; i++) {
+        const s = samples[i];
+        if (s.t >= winStart - 500 && s.t <= eng.playhead + 100) {
+          visMin = Math.min(visMin, s.v);
+          visMax = Math.max(visMax, s.v);
+          visSum += s.v;
+          visCnt++;
+          if (s.t >= winStart && s.t <= eng.playhead && s.v > peakVal) {
+            peakVal = s.v;
+            peakT = s.t;
+          }
+        }
+      }
+      if (visCnt === 0) {
+        visMin = newest.v;
+        visMax = newest.v;
+        visSum = newest.v;
+        visCnt = 1;
+      }
+
+      const targetMean = visSum / visCnt;
+      const mid = (visMin + visMax) / 2;
+      const span = Math.max(16, (visMax - visMin) * 1.48);
+      const targetLow = Math.max(30, mid - span * 0.52);
+      const targetHigh = Math.min(225, mid + span * 0.54);
+
+      if (isReduced) {
+        eng.yLow = targetLow;
+        eng.yHigh = targetHigh;
+        eng.meanVal = targetMean;
+      } else {
+        const alpha = 1 - Math.exp(-(dtMs / 1000) * 5.2);
+        eng.yLow += (targetLow - eng.yLow) * alpha;
+        eng.yHigh += (targetHigh - eng.yHigh) * alpha;
+        eng.meanVal += (targetMean - eng.meanVal) * alpha;
+      }
+
+      // Refresh computed theme tokens at most every 400ms (zero per-frame style recalc!)
+      if (cachedThemeAt === 0 || now - cachedThemeAt > 400) {
+        cachedThemeAt = now;
+        const cs = getComputedStyle(container);
+        cachedTheme = {
+          strokeCss: resolveColor(rawColor, container),
+          textMain: cs.getPropertyValue("--text-main").trim() || "#f3f4f6",
+          textSub: cs.getPropertyValue("--text-sub").trim() || "#989daa",
+          surfaceBg: cs.getPropertyValue("--surface").trim() || "#14151a",
+          outlineSoft: cs.getPropertyValue("--outline-soft").trim() || "rgba(255,255,255,0.08)",
+          monoFont:
+            cs.getPropertyValue("--font-mono").trim() || "ui-monospace, SFMono-Regular, monospace",
+        };
+      }
+      const { strokeCss, textMain, textSub, surfaceBg, outlineSoft, monoFont } = cachedTheme;
+
+      const padX = 10;
+      const padT = 18;
+      const padB = 12;
+      const plotW = Math.max(40, width - padX * 2);
+      const plotH = Math.max(20, height - padT - padB);
+      const bottomY = padT + plotH;
+
+      const mapX = (t: number) => padX + ((t - winStart) / windowMs) * plotW;
+      const mapY = (v: number) =>
+        padT + plotH - ((v - eng.yLow) / Math.max(1, eng.yHigh - eng.yLow)) * plotH;
+
+      // Clear & scale canvas for crisp Retina rendering
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      ctx.clearRect(0, 0, width, height);
+
+      // 1. Optional resting HR subtle reference line
+      const meanY = mapY(eng.meanVal);
+      if (restBpm && restBpm > 25) {
+        const restY = mapY(restBpm);
+        if (restY >= padT + 4 && restY <= bottomY - 4 && Math.abs(restY - meanY) > 12) {
+          ctx.save();
+          ctx.strokeStyle = outlineSoft;
+          ctx.lineWidth = 1;
+          ctx.setLineDash([2, 4]);
+          ctx.beginPath();
+          ctx.moveTo(padX, restY);
+          ctx.lineTo(width - padX, restY);
+          ctx.stroke();
+          ctx.restore();
+        }
+      }
+
+      // 2. Build dense sub-pixel polyline points strictly up to `eng.playhead`
+      // Sampling at fixed ~2.5px horizontal steps gives razor-smooth curves & zero knot jitter!
+      const tipX = Math.max(padX, Math.min(padX + plotW, mapX(eng.playhead)));
+      const drawW = Math.max(0, tipX - padX);
+      const steps = Math.max(2, Math.min(220, Math.ceil(drawW / 2.5)));
+      const tipVal = evalAtTime(eng.playhead);
+      const tipY = mapY(tipVal);
+
+      if (drawW >= 1) {
+        const curvePts: Array<{ x: number; y: number }> = new Array(steps + 1);
+        const startT = winStart;
+        const endT = eng.playhead;
+        for (let k = 0; k <= steps; k++) {
+          const frac = k / steps;
+          const tk = startT + frac * (endT - startT);
+          curvePts[k] = {
+            x: padX + frac * drawW,
+            y: mapY(evalAtTime(tk)),
+          };
+        }
+
+        // Clipped waveform area + ambient glow + razor-crisp primary stroke
+        ctx.save();
+        ctx.beginPath();
+        ctx.rect(padX - 1, 0, plotW + 2, height);
+        ctx.clip();
+
+        // Gradient fill under curve
+        const fillGrad = ctx.createLinearGradient(0, padT, 0, bottomY);
+        fillGrad.addColorStop(0, strokeCss);
+        fillGrad.addColorStop(1, "rgba(0,0,0,0)");
+
+        ctx.save();
+        ctx.globalAlpha = 0.28;
+        ctx.fillStyle = fillGrad;
+        ctx.beginPath();
+        ctx.moveTo(curvePts[0].x, bottomY);
+        for (let k = 0; k < curvePts.length; k++) {
+          ctx.lineTo(curvePts[k].x, curvePts[k].y);
+        }
+        ctx.lineTo(curvePts[curvePts.length - 1].x, bottomY);
+        ctx.closePath();
+        ctx.fill();
+        ctx.restore();
+
+        // Soft ambient glow halo under line
+        ctx.save();
+        ctx.strokeStyle = strokeCss;
+        ctx.globalAlpha = 0.22;
+        ctx.lineWidth = 5.4;
+        ctx.lineCap = "round";
+        ctx.lineJoin = "round";
+        ctx.beginPath();
+        ctx.moveTo(curvePts[0].x, curvePts[0].y);
+        for (let k = 1; k < curvePts.length; k++) {
+          ctx.lineTo(curvePts[k].x, curvePts[k].y);
+        }
+        ctx.stroke();
+        ctx.restore();
+
+        // Crisp foreground stroke
+        ctx.save();
+        ctx.strokeStyle = strokeCss;
+        ctx.lineWidth = 2.15;
+        ctx.lineCap = "round";
+        ctx.lineJoin = "round";
+        ctx.beginPath();
+        ctx.moveTo(curvePts[0].x, curvePts[0].y);
+        for (let k = 1; k < curvePts.length; k++) {
+          ctx.lineTo(curvePts[k].x, curvePts[k].y);
+        }
+        ctx.stroke();
+        ctx.restore();
+
+        ctx.restore(); // end clip
+      }
+
+      // 3. Smoothly damped horizontal mean line — label pinned cleanly at LEFT edge (zero overlap with live tip!)
+      ctx.save();
+      ctx.strokeStyle = textMain;
+      ctx.globalAlpha = 0.4;
+      ctx.lineWidth = 1.1;
+      ctx.setLineDash([5, 3]);
+      ctx.beginPath();
+      ctx.moveTo(padX, meanY);
+      ctx.lineTo(width - padX, meanY);
+      ctx.stroke();
+      ctx.setLineDash([]);
+      ctx.globalAlpha = 0.85;
+      ctx.fillStyle = textSub;
+      ctx.font = `600 9.5px ${monoFont}`;
+      ctx.textAlign = "left";
+      ctx.textBaseline = "bottom";
+      ctx.fillText(`${mPrefix} ${Math.round(eng.meanVal)}`, padX + 2, Math.max(11, meanY - 4));
+      ctx.restore();
+
+      // 4. Clean non-overlapping peak callout inside visible window
+      if (peakT > 0 && visMax - visMin >= 4) {
+        const px = mapX(peakT);
+        const py = mapY(evalAtTime(peakT));
+        if (px > padX + 46 && px < tipX - 30) {
+          ctx.save();
+          ctx.fillStyle = surfaceBg;
+          ctx.strokeStyle = strokeCss;
+          ctx.lineWidth = 1.5;
+          ctx.beginPath();
+          ctx.arc(px, py, 2.5, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.stroke();
+
+          ctx.fillStyle = textSub;
+          ctx.font = `600 9.5px ${monoFont}`;
+          ctx.textAlign = "center";
+          ctx.textBaseline = "bottom";
+          ctx.fillText(`${Math.round(peakVal)}`, px, Math.max(11, py - 6));
+          ctx.restore();
+        }
+      }
+
+      // 5. Live glowing stylus beacon + radar pulse ring + crisp BPM readout
+      const pulsePhase = isReduced ? 0 : (now % 1400) / 1400;
+      const pulseEase = 1 - Math.pow(1 - pulsePhase, 2.6);
+      if (!isReduced) {
+        hexOrCssWithAlpha(ctx, strokeCss, Math.max(0, 0.45 * (1 - pulseEase)));
+        ctx.fillStyle = strokeCss;
+        ctx.beginPath();
+        ctx.arc(tipX, tipY, 4.2 + pulseEase * 7.5, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+      }
+
+      ctx.save();
+      ctx.fillStyle = strokeCss;
+      ctx.beginPath();
+      ctx.arc(tipX, tipY, 4.0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = surfaceBg;
+      ctx.beginPath();
+      ctx.arc(tipX, tipY, 1.65, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Live tip BPM tag (always cleanly clear of left-pinned mean label)
+      const labelAbove = tipY > padT + 14;
+      ctx.fillStyle = strokeCss;
+      ctx.font = `700 10px ${monoFont}`;
+      ctx.textAlign = tipX > width - padX - 24 ? "right" : "center";
+      ctx.textBaseline = labelAbove ? "bottom" : "top";
+      ctx.fillText(
+        `${Math.round(newest.v)}`,
+        Math.min(width - padX - 2, Math.max(padX + 12, tipX)),
+        labelAbove ? tipY - 8 : tipY + 9
+      );
+      ctx.restore();
+
+      if (!isReduced) {
+        rafId = window.requestAnimationFrame(drawFrame);
+      }
+    };
+
+    rafId = window.requestAnimationFrame(drawFrame);
+    return () => {
+      if (rafId) window.cancelAnimationFrame(rafId);
+    };
+  }, [ref, reducedMotion, reducedMotion ? sampleSeq : 0]);
+
+  return (
+    <div ref={ref} className="w-full h-full min-h-[86px] relative">
+      <canvas
+        ref={canvasRef}
+        style={{ width: `${w}px`, height: `${h}px`, display: "block" }}
+      />
+    </div>
+  );
+}
+
 export function MiniSplineSparkline({
   series,
   color = "var(--hr)",
