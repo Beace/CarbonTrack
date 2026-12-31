@@ -553,7 +553,7 @@ export function TrainingCalendarV2({
                           </span>
                         </div>
                         <div className="text-[10.5px] mt-0.5 truncate" style={{ color: "var(--text-muted)" }}>
-                          {wk.summary}
+                          {localizeText(wk.summary, lang)}
                         </div>
                       </div>
                       <Plus className="w-3.5 h-3.5 shrink-0 mt-0.5" style={{ color: "var(--secondary)" }} />

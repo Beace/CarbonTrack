@@ -449,8 +449,8 @@ const AI_PROVIDER_PRESETS: Array<{
   { id: "openai", label: "OpenAI", baseUrl: "https://api.openai.com/v1", model: "gpt-4o-mini" },
   { id: "anthropic", label: "Claude", baseUrl: "https://api.anthropic.com/v1", model: "claude-3-7-sonnet-latest" },
   { id: "gemini", label: "Gemini", baseUrl: "https://generativelanguage.googleapis.com/v1beta", model: "gemini-2.5-flash" },
-  { id: "ollama", label: "Ollama 本地", baseUrl: "http://localhost:11434/v1", model: "qwen2.5:14b" },
-  { id: "custom", label: "自定义兼容", baseUrl: "https://api.openai.com/v1", model: "gpt-4o-mini" },
+  { id: "ollama", label: "Ollama", baseUrl: "http://localhost:11434/v1", model: "qwen2.5:14b" },
+  { id: "custom", label: "Custom", baseUrl: "https://api.openai.com/v1", model: "gpt-4o-mini" },
 ];
 
 export function GarminAccountModal({
@@ -969,7 +969,7 @@ export function GarminAccountModal({
               <div className="grid grid-cols-2 gap-2.5">
                 {(
                   [
-                    ["china", "佳明中国区 · garmin.cn", "sso.garmin.cn"],
+                    ["china", tr(resolvedLang, "佳明中国区 · garmin.cn", "Garmin China · garmin.cn"), "sso.garmin.cn"],
                     ["global", "Garmin Global · garmin.com", "sso.garmin.com"],
                   ] as const
                 ).map(([r, title, host]) => (
@@ -1311,7 +1311,7 @@ export function GarminAccountModal({
                 {(
                   [
                     ["auto_icloud", tr(resolvedLang, "优先 iCloud Drive 同步", "Auto iCloud Drive")],
-                    ["local_only", tr(resolvedLang, "仅保存在本机", "Local Mac Only")],
+                    ["local_only", tr(resolvedLang, "仅保存在本机", "Local Storage Only")],
                   ] as const
                 ).map(([m, lbl]) => {
                   const active = aiDraft.storageMode === m;
@@ -1347,7 +1347,7 @@ export function GarminAccountModal({
                     style={{ color: "var(--text-sub)" }}
                   >
                     <FolderOpen className="w-3 h-3" />
-                    <span>{tr(resolvedLang, "打开 Finder", "Finder")}</span>
+                    <span>{tr(resolvedLang, "打开目录", "Open Folder")}</span>
                   </button>
                 </div>
               )}

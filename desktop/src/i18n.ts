@@ -193,6 +193,32 @@ const EXACT_ZH_TO_EN: Record<string, string> = {
   "夜间优质睡眠充能": "Overnight restorative sleep",
   "日间专注工作消耗": "Daytime focus & workload",
   "午间小憩恢复": "Midday power nap",
+  "设备同步": "Device Synced",
+  "暂不评分": "No Score",
+  "缺少数据": "No Data",
+  "自由抗阻动作": "Free Strength",
+  "杭州市 网球": "Tennis Match",
+  "网球": "Tennis",
+  "轻松跑": "Easy Run",
+  "节奏跑": "Tempo Run",
+  "基准跑": "Base Run",
+  "自定配速": "Open Pace",
+  "详细步骤未同步": "Steps not synced",
+  "有氧基础 · Base": "Aerobic Base",
+  "高效有氧 · Tempo": "Aerobic Tempo",
+  "静息心率均值": "Avg Resting HR",
+  "静息心率最高": "Peak Resting HR",
+  "静息心率最低": "Low Resting HR",
+  "有效覆盖": "Valid Days",
+  "日最高心率": "Daily Peak HR",
+  "活动千卡": "Active kcal",
+  "7日训练负荷": "7D Load",
+  "慢性基线": "Chronic Base",
+  "睡眠时长": "Sleep Duration",
+  "最低血氧": "Min SpO2",
+  "体重": "Weight",
+  "目标体重": "Goal Weight",
+  "档案同步": "Profile Synced",
 };
 
 export function localizeText(raw: string | undefined | null, lang: ResolvedLanguage): string {
@@ -221,6 +247,12 @@ export function localizeText(raw: string | undefined | null, lang: ResolvedLangu
     const months = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
     return `${months[(Number(m) - 1) % 12] || "Dec"} ${d}`;
   });
+  s = s.replace(/本地估算\s*·\s*覆盖近\s*(\d+)\s*晚/g, "Local Est · $1 nights");
+  s = s.replace(/预计\s*(\d+)\s*分钟\s*·\s*详细步骤未同步/g, "Est. $1 min · Steps not synced");
+  s = s.replace(/详细步骤未同步/g, "Steps not synced");
+  s = s.replace(/30分钟强度[:：]\s*心率区间(\d+)/g, "30m Zone $1 Intensity");
+  s = s.replace(/(\d+)\s*\/\s*(\d+)\s*天/g, "$1 / $2 days");
+  s = s.replace(/周一/g, "Mon").replace(/周二/g, "Tue").replace(/周三/g, "Wed").replace(/周四/g, "Thu").replace(/周五/g, "Fri").replace(/周六/g, "Sat").replace(/周日/g, "Sun");
   s = s.replace(/(\d+)时\s*(\d+)分/g, "$1h $2m");
   s = s.replace(/动作识别\s*(\d+)\s*组/g, "$1 Auto-Sets");
   s = s.replace(/(\d+)\s*圈自动计圈/g, "$1 Auto-Laps");
@@ -231,12 +263,12 @@ export function localizeText(raw: string | undefined | null, lang: ResolvedLangu
   s = s.replace(/电量\s*/g, "BB ");
   s = s.replace(/今天\s*·\s*/g, "Today · ");
   s = s.replace(/昨天\s*·\s*/g, "Yesterday · ");
+  s = s.replace(/(\d+)\s*分钟/g, "$1 min");
   s = s.replace(/(\d+)\s*分/g, "$1 pts");
   s = s.replace(/(\d+)\s*次/g, "$1 reps");
   s = s.replace(/([\d,]+)\s*步/g, "$1 steps");
   s = s.replace(/([\d,]+)\s*天/g, "$1 days");
   s = s.replace(/(\d+)\s*点/g, "$1 pts");
-  s = s.replace(/(\d+)\s*分钟/g, "$1 min");
   s = s.replace(/(\d+)\s*组/g, "$1 sets");
   s = s.replace(/配速\s*/g, "Pace ");
 

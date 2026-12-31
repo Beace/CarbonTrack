@@ -45,6 +45,7 @@ import {
   getAgentConfig,
   getAgentStorageStatus,
   getCaptureConfig,
+  getCaptureLang,
   getInitialSnapshot,
   getMetricTrend,
   listAgentSessions,
@@ -235,9 +236,10 @@ export default function App() {
   }, []);
 
   useEffect(() => {
-    Promise.all([getInitialSnapshot(), getCaptureConfig()])
-      .then(([snap, captureDir]) => {
+    Promise.all([getInitialSnapshot(), getCaptureConfig(), getCaptureLang()])
+      .then(([snap, captureDir, captureLang]) => {
         if (captureDir) setIsCaptureMode(true);
+        if (captureLang) setLangMode(captureLang);
         setSnapshot(snap);
         if (snap.activities.length > 0) {
           setSelectedActivityId(snap.activities[0].id);
@@ -367,10 +369,15 @@ export default function App() {
         setShowAccountModal(true);
         await wait(520);
         await captureNativeWebviewPng(`${dir}/v2_live_07_ai_settings_frosted.png`);
+
+        // 7. Preferences -> Garmin Dual-Region SSO (garmin.cn + garmin.com)
+        setSettingsInitialSection("account");
+        await wait(450);
+        await captureNativeWebviewPng(`${dir}/v2_live_08_garmin_dual_sso.png`);
         setShowAccountModal(false);
         await wait(300);
 
-        // 7. My Day V2 (Light Mode)
+        // 8. My Day V2 (Light Mode)
         document.documentElement.setAttribute("data-theme", "light");
         setActiveTab("today");
         await wait(520);
@@ -1311,7 +1318,7 @@ export default function App() {
                                 color: "var(--tertiary)",
                               }}
                             >
-                              {selectedActivity.benefitBadge}
+                              {localizeText(selectedActivity.benefitBadge, lang)}
                             </span>
                           </div>
                           <div className="text-[11.5px] mt-0.5" style={{ color: "var(--text-sub)" }}>
@@ -1940,7 +1947,11 @@ export default function App() {
                         />
                       </div>
                       <div className="flex-1 min-h-0">
-                        <HrvCorridorChart points={snapshot.hrv.dailyPoints} fillContainer={true} />
+                        <HrvCorridorChart
+                          points={snapshot.hrv.dailyPoints}
+                          fillContainer={true}
+                          meanPrefix={tr(lang, "均值", "Avg")}
+                        />
                       </div>
                     </div>
 

@@ -175,6 +175,12 @@ export async function getCaptureConfig(): Promise<string | null> {
   return await invoke<string | null>("get_capture_config");
 }
 
+export async function getCaptureLang(): Promise<"en" | "zh" | null> {
+  if (!isTauriRuntime()) return null;
+  const val = await invoke<string | null>("get_capture_lang");
+  return val === "en" || val === "zh" ? val : null;
+}
+
 export async function captureNativeWebviewPng(path: string): Promise<void> {
   if (!isTauriRuntime()) return;
   await invoke("capture_native_webview_png", { path });
