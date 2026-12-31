@@ -1,175 +1,173 @@
 <div align="center">
 
-<img src="docs/images/logo.png" width="116" height="116" alt="CarbonTrack Logo" />
+<img src="docs/images/logo.png" width="88" height="88" alt="" />
 
 # CarbonTrack
 
-**English** | [简体中文](./README.zh-CN.md)
+**Your Garmin tracks the numbers. CarbonTrack helps you understand them.**
 
-**Cross-Platform Biometric Telemetry Cockpit & Local AI Coach for Garmin China (`garmin.cn`) & Garmin Global (`garmin.com`)**
+**English** · [简体中文](./README.zh-CN.md)
 
-Desktop PC (Tauri v2 · macOS / Windows / Linux) · iOS & iPadOS (Swift 6) · Dual-Region Garmin SSO · Local & iCloud AI Coach Agent · 1Hz BLE Live Heart Rate
-
-[![Desktop CI](https://github.com/Beace/CarbonTrack/actions/workflows/desktop-ci.yml/badge.svg)](https://github.com/Beace/CarbonTrack/actions/workflows/desktop-ci.yml)
-[![Tauri v2](https://img.shields.io/badge/Desktop-Tauri%20v2%20(macOS%20%7C%20Win%20%7C%20Linux)-24C8DB?style=flat-square&logo=tauri&logoColor=white)](desktop)
-[![Swift 6.0](https://img.shields.io/badge/Mobile-Swift%206.0%20%7C%20iOS%2018%2B%20%7C%20iPadOS-FF5541?style=flat-square&logo=swift&logoColor=white)](CarbonTrack.xcodeproj)
-[![Garmin Cloud](https://img.shields.io/badge/Garmin-garmin.cn%20%2B%20garmin.com-00A572?style=flat-square)](desktop/src-tauri/src/garmin.rs)
-[![AI Coach](https://img.shields.io/badge/AI%20Coach-Local%20%2B%20iCloud%20Drive-3DD69C?style=flat-square)](desktop/src-tauri/src/agent.rs)
-[![i18n](https://img.shields.io/badge/i18n-English%20%7C%20%E7%AE%80%E4%BD%93%E4%B8%AD%E6%96%87-F59E0B?style=flat-square)](desktop/src/i18n.ts)
-[![BLE 1Hz](https://img.shields.io/badge/BLE%200x180D-1Hz%20Live%20HR-4EDEA3?style=flat-square)](CarbonTrack/Services/GarminBLEHeartRateService.swift)
-[![License](https://img.shields.io/badge/License-MIT-353438?style=flat-square)](LICENSE)
-
-[Desktop Cockpit](#-desktop-pc-cockpit-tauri-v2) · [Garmin Dual-Region](#-garmin-china--global-dual-region-sso) · [AI Coach Agent](#-lightweight-ai-coach-agent-local--icloud-drive) · [Core Capabilities](#-core-capabilities) · [Quick Start](#-quick-start) · [CI & Releases](#-ci--automated-desktop-builds) · [Architecture](#-architecture) · [Privacy & Security](#-privacy--security)
+[**Download for desktop**](https://github.com/Beace/CarbonTrack/releases/latest) · [58-second iOS demo](https://github.com/Beace/CarbonTrack/releases/download/v1.0.0/CarbonTrack_Promo_58s_1080p.mp4) · [Build for iPhone or iPad](#ios-build) · [Privacy](#privacy)
 
 </div>
 
----
+CarbonTrack is an open-source training log for **Garmin Connect**. Follow your weekly mileage alongside sleep and heart rate, revisit a single workout, or ask the optional desktop AI Coach what changed since last week. Connect a **Garmin China** or **Garmin Global** account.
 
-## 🖥️ Desktop PC Cockpit (Tauri v2)
+**[Looking for 10 Garmin testers](https://github.com/Beace/CarbonTrack/issues/6)** · What’s one question you still have after checking your watch?
 
-Built with **Rust + Tauri v2 + React 19 + TypeScript**, CarbonTrack Desktop features a monochrome editorial telemetry design system (**Carbon Obsidian Dark × Titanium Daylight Light**), fluid Apple-inspired spring transitions, frosted-glass inspection modals, and full English / Simplified Chinese localization (auto-detecting system locale with English fallback).
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/desktop/en/01-my-day-dark.webp" />
+  <img src="docs/images/desktop/en/02-my-day-light.webp" width="100%" alt="My Day on desktop showing heart rate, sleep, Body Battery and recent training" />
+</picture>
 
-### 1. My Day Biometric Cockpit — Carbon Obsidian Dark & Titanium Daylight Light
+## Try it with sample data
 
-<table>
-  <tr>
-    <td width="50%" align="center" valign="top">
-      <img src="docs/images/desktop/en/01-my-day-dark.webp" width="100%" alt="My Day Dark Mode" /><br/>
-      <strong>My Day · Carbon Obsidian Dark</strong><br/>
-      <sub>Single-viewport telemetry grid with FR255 6-factor Training Readiness, intraday Heart Rate, Body Battery, Sleep hypnogram, Steps, Stress, Calories, and 28-Day Rhythm Sidebar</sub>
-    </td>
-    <td width="50%" align="center" valign="top">
-      <img src="docs/images/desktop/en/02-my-day-light.webp" width="100%" alt="My Day Light Mode" /><br/>
-      <strong>My Day · Titanium Daylight Light</strong><br/>
-      <sub>Crisp daylight contrast with live system theme following, instantaneous theme repaint, and zero visual clutter</sub>
-    </td>
-  </tr>
-</table>
+1. [Download the latest release](https://github.com/Beace/CarbonTrack/releases/latest) for macOS (Apple silicon), Windows (x64) or Linux (x64, Debian package).
+2. Explore **My Day** in demo mode without a Garmin account. Open **Activities** to inspect a run, then **Trends** to see how your week compares with earlier weeks.
+3. To see your own data, open **Preferences → Garmin**, choose your account region and sign in. You can use the charts and training calendar without setting up an AI provider.
 
-### 2. Multi-Sport Telemetry & 60-Muscle Anatomical Load Map
+[Workout details](#workouts) · [AI Coach](#coach) · [Mobile screenshots](./README.zh-CN.md#mobile) · [Build from source](#build) · [Architecture](#architecture)
+
+<a name="workouts"></a>
+
+## Review your training
+
+### Where did your pace change? Which muscles did you train?
+
+On a run, compare pace and heart rate along your route. After a strength session, review the sets behind each area of the muscle map.
 
 <table>
   <tr>
     <td width="50%" align="center" valign="top">
       <img src="docs/images/desktop/en/03-strength-muscle-map.webp" width="100%" alt="Strength Training Muscle Heatmap" /><br/>
-      <strong>Strength & 60-Muscle Anatomical Load Map</strong><br/>
-      <sub>Anterior & posterior Bezier muscle load heatmap, grouped exercise sets, live load writeback to Garmin Cloud, and sport-specific share posters</sub>
+      <strong>Strength training</strong><br/>
+      <sub>Check sets, reps and weights alongside the muscle map.</sub>
     </td>
     <td width="50%" align="center" valign="top">
       <img src="docs/images/desktop/en/04-activity-telemetry.webp" width="100%" alt="Activity Heart Rate & Movement Track" /><br/>
-      <strong>Multi-Channel Workout Telemetry & Track</strong><br/>
-      <sub>High-granularity Heart Rate / Speed / Cadence curves with mean baseline, pace/HR-colored movement track, HR zone breakdown, and <code>.GPX</code> export</sub>
+      <strong>Runs and rides</strong><br/>
+      <sub>Compare heart rate, speed and cadence. Export the route as a GPX file.</sub>
     </td>
   </tr>
 </table>
 
-### 3. Longitudinal Trends, Frosted Inspection Cockpit & Training Calendar
+### How has your training changed over the past few weeks?
 
 <table>
   <tr>
     <td width="33.3%" align="center" valign="top">
       <img src="docs/images/desktop/en/05-trends-cockpit.webp" width="100%" alt="Health Trends & HRV Corridor" /><br/>
-      <strong>HRV Corridor & 1D–1Y Trends</strong><br/>
-      <sub>Nightly HRV baseline corridor, 6-week running volume, race predictions, and 11 switchable physiological curves</sub>
+      <strong>Trends</strong><br/>
+      <sub>See six weeks of running distance and compare nightly HRV with your baseline.</sub>
     </td>
     <td width="33.3%" align="center" valign="top">
       <img src="docs/images/desktop/en/06-cockpit-3m-frosted.webp" width="100%" alt="Frosted Glass 3M Telemetry Cockpit" /><br/>
-      <strong>Frosted-Glass Detail Cockpit</strong><br/>
-      <sub>Click-to-lock data points, keyboard stepping (<code>←</code> / <code>→</code>), missing-day gap honesty, and native fullscreen toggle</sub>
+      <strong>Chart detail</strong><br/>
+      <sub>Pin a reading and step through nearby dates with the arrow keys.</sub>
     </td>
     <td width="33.3%" align="center" valign="top">
       <img src="docs/images/desktop/en/07-training-calendar.webp" width="100%" alt="Monthly Training Calendar" /><br/>
-      <strong>Monthly Training Calendar</strong><br/>
-      <sub>Deduplicated completed workouts & structured plans, running mileage totals, and local quick-assign workout scheduling</sub>
+      <strong>Training calendar</strong><br/>
+      <sub>See planned and completed workouts together and check monthly mileage.</sub>
     </td>
   </tr>
 </table>
 
-### 4. Lightweight AI Coach Agent & Garmin Dual-Region SSO
+<a name="coach"></a>
+
+## Ask the desktop AI Coach
+
+Select a date range or use a preset for the last 7, 14, 30 or 90 days. Try asking about a change you noticed.
+
+> Compare my last seven days with the previous seven. How did my running distance, workout time and average sleep change? Flag any days with missing data.
+
+Review the tool calls behind the answer and open the saved Markdown report later. You can also ask for a draft training plan based on your recent workouts and calendar.
+
+Use a local Ollama model or connect your own OpenAI, Anthropic, Gemini, DeepSeek or OpenAI-compatible endpoint. **If you choose a remote model, it receives your questions and the data returned by the tools.** [How data is handled](#privacy)
 
 <table>
   <tr>
     <td width="33.3%" align="center" valign="top">
       <img src="docs/images/desktop/en/08-ai-coach.webp" width="100%" alt="CarbonTrack AI Coach Workspace" /><br/>
-      <strong>Biometric AI Coach Workspace</strong><br/>
-      <sub>Selectable <code>7D / 14D / 30D / 90D / Custom</code> windows, one-click analysis templates, transparent tool-call trace, and saved session history</sub>
+      <strong>AI Coach</strong><br/>
+      <sub>Choose a date range, inspect the tool calls and revisit saved reports.</sub>
     </td>
     <td width="33.3%" align="center" valign="top">
       <img src="docs/images/desktop/en/09-garmin-dual-sso.webp" width="100%" alt="Garmin China and Global Dual-Region SSO" /><br/>
-      <strong>Garmin China & Global Dual-Region SSO</strong><br/>
-      <sub>Native secure WebView login for both <code>garmin.cn</code> (China) and <code>garmin.com</code> (Global) plus ST Ticket, API Key, and Bearer import</sub>
+      <strong>Garmin account</strong><br/>
+      <sub>Choose Garmin China or Garmin Global before signing in.</sub>
     </td>
     <td width="33.3%" align="center" valign="top">
       <img src="docs/images/desktop/en/10-ai-settings-icloud.webp" width="100%" alt="AI Provider and iCloud Drive Storage Preferences" /><br/>
-      <strong>BYOK AI Providers & iCloud Storage</strong><br/>
-      <sub>Supports DeepSeek, OpenAI, Claude, Gemini, Ollama, and custom endpoints with automatic iCloud Drive or local-only archiving</sub>
+      <strong>Model and storage</strong><br/>
+      <sub>Select a model provider and choose where to save reports.</sub>
     </td>
   </tr>
 </table>
 
-> 📱 **iOS & iPadOS App Showcase**: Looking for mobile screenshots (iPhone / iPad split-rail layout) and the 58-second real-device walkthrough video? See the [Simplified Chinese README](./README.zh-CN.md) or [download the 1080p demo video](https://github.com/Beace/CarbonTrack/releases/download/v1.0.0/CarbonTrack_Promo_58s_1080p.mp4).
+<details>
+<summary>What can the coach read?</summary>
 
----
+The [desktop agent](desktop/src-tauri/src/agent.rs) runs five tools on your device.
 
-## 🌐 Garmin China & Global Dual-Region SSO
+| Tool | What it checks |
+| --- | --- |
+| `get_biometric_overview` | Sleep, heart rate, HRV, stress, steps and training readiness |
+| `get_workout_breakdown` | Individual workouts, heart rate zones and strength training volume |
+| `compare_periods` | Differences between the selected date range and the preceding range of equal length |
+| `get_recovery_and_anomalies` | Recovery signals, consecutive training days and muscle group balance |
+| `get_schedule_context` | Upcoming calendar slots, recent activity and available Garmin workouts |
 
-CarbonTrack natively supports **both Garmin cloud regions** across Desktop PC and iOS/iPadOS with zero relay servers:
+</details>
+
+<a name="mobile"></a>
+
+## On iPhone and iPad
+
+Review your heart rate throughout the day, follow a run on the map, or share a workout poster. On iPad, browse your training log and inspect a session side by side.
+
+[See the mobile gallery (Chinese)](./README.zh-CN.md#mobile) · [Watch the 58-second demo](https://github.com/Beace/CarbonTrack/releases/download/v1.0.0/CarbonTrack_Promo_58s_1080p.mp4) · [Build with Xcode](#ios-build)
+
+<a name="privacy"></a>
+
+## Where your data goes
+
+- **Garmin sync.** Your device connects directly to Garmin Global (`garmin.com`) or Garmin China (`garmin.cn`). On iPhone and iPad, choose the region in the account menu. On desktop, open Preferences → Garmin.
+- **AI analysis.** The tools run on your computer. The model you select processes your request and tool results, which can include health and workout data. For on-device inference, use a locally hosted model such as Ollama.
+- **Saved reports.** The desktop app saves sessions and reports locally. By default, it also uses `iCloud Drive/CarbonTrack/AI-Coach` when available on macOS. Choose **Local Storage Only** to keep new reports out of iCloud. This setting is separate from your model choice.
+- **Credentials.** iOS and iPadOS use Keychain for Garmin tokens. The desktop app stores the Garmin session and AI provider key in the local app data directory. The provider key is used to authenticate model requests and is excluded from report archives.
+
+**What would you like to learn from your training history?** [Join the discussion](https://github.com/Beace/CarbonTrack/issues/6). A question and your platform are enough. Please leave out personal health records, GPS routes and credentials.
+
+<details>
+<summary>More features and Garmin sign-in options</summary>
+
+| Feature | What you can do |
+| --- | --- |
+| Desktop | Switch between My Day, Activities, Trends, Training and AI Coach. On macOS, view your stats in the menu bar and widgets. |
+| Training readiness | On watches such as the Forerunner 255, CarbonTrack estimates a score from 0 to 100 using sleep score, sleep history, Body Battery, nightly HRV relative to baseline, training load ratio and stress. This is CarbonTrack’s own estimate. |
+| Strength and sharing | Review a 60-muscle map, sync set weights back to Garmin, and export workout posters for runs, rides, strength sessions and cardio. |
+| Live heart rate | View readings from a compatible watch broadcasting heart rate over Bluetooth. The [iOS service](CarbonTrack/Services/GarminBLEHeartRateService.swift) also reads RR intervals when available. |
+| Language | Switch between English and Simplified Chinese in desktop preferences or the mobile account menu. |
+| iCloud Drive | Choose a history folder on iOS or iPadOS. On macOS, AI Coach can archive reports to iCloud Drive. |
 
 | Region | SSO Portal | API Endpoint | Auth Flows Supported |
 | :--- | :--- | :--- | :--- |
 | **Garmin Global** | `sso.garmin.com` | `connectapi.garmin.com` | Native WebView SSO → DI-OAuth2 (auto silent refresh), Service Ticket (`ST`), Personal API Key, Bearer Token |
 | **Garmin China** | `sso.garmin.cn` | `connectapi.garmin.cn` | Native WebView SSO → DI-OAuth2 (auto silent refresh), Service Ticket (`ST`), Personal API Key, Bearer Token |
 
-- Region switching is built directly into **Preferences → Garmin** (`⌘,` on macOS / `Ctrl+,` on Windows & Linux) on Desktop and the Account Sheet on iOS.
-- All telemetry requests go **directly** from your device to official Garmin endpoints.
+</details>
 
----
+<a name="build"></a>
 
-## 🤖 Lightweight AI Coach Agent (Local + iCloud Drive)
+## Installation and builds
 
-CarbonTrack includes a privacy-first **Biometric AI Coach Agent** powered by a Rust orchestration engine (`desktop/src-tauri/src/agent.rs`):
+**[Download for desktop](https://github.com/Beace/CarbonTrack/releases/latest)** · Choose `.dmg` for Apple silicon Macs, `.exe` for Windows x64 or `.deb` for Debian-based Linux x64.
 
-- **5 Deterministic Local Telemetry Tools**: The LLM autonomously queries only the compact local JSON summaries it needs instead of dumping raw files:
-  1. `get_health_summary` — Readiness, HRV corridor, Sleep quality, Body Battery, Stress, Steps, ACWR load
-  2. `get_workouts` — Filtered activities, pace/HR zones, calories, training effect, and distance splits
-  3. `get_muscle_load` — Anterior/posterior muscle group volume & set balance across strength sessions
-  4. `compare_periods` — Period-over-period delta analysis (selected window vs. preceding equal window)
-  5. `get_metric_trend` — Daily series stats, min/max/avg, and trajectory slopes across 11 biometrics
-- **Multi-Provider BYOK Support**: Works out of the box with **DeepSeek**, **OpenAI**, **Anthropic Claude**, **Google Gemini**, local **Ollama**, or any OpenAI-compatible API endpoint (with graceful fallback when a model lacks native function calling).
-- **Local + iCloud Drive Archiving**:
-  - Every analysis session, intermediate tool-call trace, and exported Markdown report is saved locally—and automatically synced to **`iCloud Drive/CarbonTrack/AI-Coach`** when iCloud Drive is detected on macOS (or switched to Local Storage Only in Preferences).
-  - **Strict Secret Isolation**: Your AI API Key is stored **exclusively on local disk** (`0600` file permissions on Unix) and is **never** written into iCloud Drive or session archives.
+> The macOS build is ad hoc signed. macOS may display an unverified developer warning on first launch.
 
----
-
-## ✨ Core Capabilities
-
-| Domain | Highlights & Engineering Implementation |
-| :--- | :--- |
-| **Dual-Region Garmin Sync** | Direct native WebView SSO for both **`garmin.com` (Global)** and **`garmin.cn` (China)**, automatic DI-OAuth2 token refresh, concurrent telemetry fetching, and offline demo mode for instant zero-login exploration. |
-| **Desktop PC Cockpit (Tauri v2)** | Native Rust backend + React 19 / Framer Motion UI targeting **macOS (Apple Silicon), Windows (x64), and Linux (x64)**; 5 workspaces (My Day, Activities, Trends, Training, AI Coach), frosted-glass modals, and keyboard shortcuts (`⌘1`–`⌘5`, `⌘R`, `⌘,`). |
-| **Lightweight AI Coach Agent** | Tool-calling biometric analysis across `7D / 14D / 30D / 90D / Custom` ranges for readiness checks, 7-day plan generation, period-over-period deltas, and recovery reviews—100% local + optional iCloud Drive sync. |
-| **FR255 6-Factor Readiness** | Synthesizes a 0–100 Training Readiness score for watches without native readiness widgets using Sleep Score, Sleep History, Body Battery, Nightly HRV baseline offset, ACWR load ratio, and Daily Stress. |
-| **60-Muscle Heatmap & Sport Posters** | Anterior/posterior Bezier muscle load visualization with live set/weight writeback; sport-aware share posters tailored to Strength, Running, Cycling, and Cardio with multi-layout high-DPI export. |
-| **1Hz BLE Live Heart Rate (iOS)** | `CoreBluetooth` direct subscription to Garmin HR Broadcast (`0x180D` / `0x2A37`), parsing 8/16-bit BPM, `1/1024s` **RR-Interval** precision, and sensor contact state. |
-| **Bilingual EN / ZH i18n** | Auto-detects system language with English fallback and instant runtime switching in Preferences (Desktop) or Avatar Menu (iOS). |
-| **Zero-Entitlement iCloud History** | Security-scoped bookmark folder sync on iOS/iPadOS (works even with a free Apple ID) and automatic iCloud Drive archival on macOS Desktop. |
-
----
-
-## 🚀 Quick Start
-
-### Option 1: Download Pre-Built Desktop Installers (macOS / Windows / Linux)
-
-Every push to `main` / PR builds cross-platform desktop artifacts via GitHub Actions, and tagged releases (`v*`) attach installers directly to [GitHub Releases](https://github.com/Beace/CarbonTrack/releases):
-
-- **macOS (Apple Silicon)**: `.dmg` installer & `.app` bundle
-- **Windows (x64)**: `.exe` NSIS installer
-- **Linux (x64)**: `.deb` package
-
-> **macOS ad-hoc signed build note**: Unsigned/ad-hoc community builds may require clearing quarantine once (`xattr -cr /Applications/CarbonTrack.app`) before first launch.
-
-### Option 2: Build Desktop PC Locally (Tauri v2)
+### Build the desktop app from source
 
 **Prerequisites**: Node.js 20+, Rust stable toolchain (1.80+), and platform WebView/Tauri dependencies ([Tauri v2 prerequisites](https://v2.tauri.app/start/prerequisites/)).
 
@@ -189,34 +187,25 @@ npm run tauri dev
 npm run tauri build
 ```
 
-### Option 3: iOS / iPadOS (Xcode 16+ · Swift 6 · iOS 18.0+)
+<a name="ios-build"></a>
+
+### iOS and iPadOS (Xcode 16+, Swift 6, iOS 18+)
 
 ```bash
 open CarbonTrack.xcodeproj
 ```
 
-- **Simulator (Zero Config)**: Select any iPhone or iPad simulator and press `⌘R` to explore offline Demo Mode immediately (or sign into `garmin.com` / `garmin.cn` anytime). Press `⌘U` to run `CarbonTrackTests`.
-- **Real iPhone One-Command Install & 7-Day Re-Signing**:
+- **Simulator** — Select any iPhone or iPad simulator and press `⌘R` to explore offline Demo Mode immediately (or sign into `garmin.com` / `garmin.cn` anytime). Press `⌘U` to run `CarbonTrackTests`.
+- **Install on an iPhone and renew a 7-day signature**
   ```bash
   cp .env.example .env.local
   # Set DEVELOPMENT_TEAM and your unique CARBONTRACK_BUNDLE_ID in .env.local
   ./scripts/install_iphone.sh
   ```
 
----
+<a name="architecture"></a>
 
-## ⚙️ CI & Automated Desktop Builds
-
-GitHub Actions workflows are configured under [`.github/workflows/`](.github/workflows):
-
-| Workflow | Trigger | Jobs & Artifacts |
-| :--- | :--- | :--- |
-| [`desktop-ci.yml`](.github/workflows/desktop-ci.yml) | Push to `main` / `feat/**`, PRs touching `desktop/**`, or manual dispatch | 1. **`verify`** (`ubuntu-latest`): `npx tsc --noEmit`, `npm run build` (Vite), `cargo test --locked` (Rust unit tests)<br/>2. **`build-desktop`** (3-OS matrix):<br/>• `macos-latest` → `CarbonTrack-Desktop-macOS-arm64` (`.dmg`, `.app`)<br/>• `windows-latest` → `CarbonTrack-Desktop-Windows-x64` (`.exe` NSIS)<br/>• `ubuntu-latest` → `CarbonTrack-Desktop-Linux-x64` (`.deb`) |
-| [`desktop-release.yml`](.github/workflows/desktop-release.yml) | Git tags `v*` or manual dispatch | Reuses `desktop-ci.yml` and automatically attaches `.dmg`, `.exe`, and `.deb` installers with generated release notes to the matching GitHub Release. |
-
----
-
-## 🏗 Architecture
+## Architecture
 
 | Path | Responsibility |
 | :--- | :--- |
@@ -227,17 +216,19 @@ GitHub Actions workflows are configured under [`.github/workflows/`](.github/wor
 | [`CarbonTrackTests/`](CarbonTrackTests) | Swift Testing unit suite (RFC 5849 OAuth1 signing, BLE frame parsing, calendar deduplication, iCloud merge, adaptive layout) |
 | [`scripts/`](scripts) | `install_mac.sh` (macOS desktop build & install) and `install_iphone.sh` (iPhone device build & 7-day re-sign) |
 
----
+[![Desktop CI](https://github.com/Beace/CarbonTrack/actions/workflows/desktop-ci.yml/badge.svg)](https://github.com/Beace/CarbonTrack/actions/workflows/desktop-ci.yml)
+[![Tauri v2](https://img.shields.io/badge/Desktop-Tauri%20v2%20(macOS%20%7C%20Win%20%7C%20Linux)-24C8DB?style=flat-square&logo=tauri&logoColor=white)](desktop)
+[![Swift 6.0](https://img.shields.io/badge/Mobile-Swift%206.0%20%7C%20iOS%2018%2B%20%7C%20iPadOS-FF5541?style=flat-square&logo=swift&logoColor=white)](CarbonTrack.xcodeproj)
+[![License](https://img.shields.io/badge/License-MIT-353438?style=flat-square)](LICENSE)
 
-## 🔒 Privacy & Security
+## ⚙️ CI & Automated Desktop Builds
 
-- **Zero Relay Server**: All Garmin cloud traffic goes directly from your machine/phone to official `*.garmin.com` or `*.garmin.cn` endpoints. No third-party analytics, ads, or intermediary backend exist.
-- **Local-Only Secrets**:
-  - **iOS / iPadOS**: Garmin OAuth tokens are encrypted in **iOS Keychain** (`kSecAttrAccessibleAfterFirstUnlock`) and wiped immediately upon sign-out.
-  - **Desktop PC**: Garmin sessions and your AI Coach API Key stay strictly inside the local app data directory (`0600` permissions on macOS/Linux) and are never uploaded to iCloud Drive or any third-party service.
-- **Opt-In Cloud Archiving**: Telemetry history and AI Coach reports default to local storage; iCloud Drive sync is user-controlled and easily toggled to local-only at any time.
+[Browse desktop workflows](.github/workflows)
 
----
+| Workflow | Trigger | Jobs & Artifacts |
+| :--- | :--- | :--- |
+| [`desktop-ci.yml`](.github/workflows/desktop-ci.yml) | Changes to desktop code, build workflows or the macOS install script on `main` / `feat/**`, relevant PRs to `main`, or manual dispatch | 1. **`verify`** (`ubuntu-latest`): `npx tsc --noEmit`, `npm run build` (Vite), `cargo test --locked` (Rust unit tests)<br/>2. **`build-desktop`** (3-OS matrix):<br/>• `macos-latest` → `CarbonTrack-Desktop-macOS-arm64` (`.dmg`, `.app`)<br/>• `windows-latest` → `CarbonTrack-Desktop-Windows-x64` (`.exe` NSIS)<br/>• `ubuntu-latest` → `CarbonTrack-Desktop-Linux-x64` (`.deb`) |
+| [`desktop-release.yml`](.github/workflows/desktop-release.yml) | Git tags `v*` or manual dispatch | Reuses `desktop-ci.yml` and automatically attaches `.dmg`, `.exe`, and `.deb` installers with generated release notes to the matching GitHub Release. |
 
 ## 📄 Disclaimer & License
 
