@@ -172,9 +172,9 @@ export function StrengthSetsPanel({
             disabled={busyUndo}
             className="px-2.5 py-0.5 rounded-full text-[10.5px] mono border flex items-center gap-1.5 cursor-pointer carbon-press"
             style={{
-              background: "rgba(61,214,156,0.12)",
-              borderColor: "rgba(61,214,156,0.34)",
-              color: "var(--secondary)",
+              background: "rgba(255, 85, 65, 0.12)",
+              borderColor: "rgba(255, 85, 65, 0.36)",
+              color: "var(--primary)",
             }}
           >
             <RotateCcw className="w-3 h-3" />
@@ -262,7 +262,7 @@ export function StrengthSetsPanel({
                           }`}
                           style={{
                             background: isEditing ? "var(--surface-hi)" : "var(--surface)",
-                            borderColor: isEditing ? "var(--secondary)" : "var(--outline-soft)",
+                            borderColor: isEditing ? "var(--primary)" : "var(--outline-soft)",
                           }}
                         >
                           {isEditing && editingSet ? (
@@ -270,7 +270,7 @@ export function StrengthSetsPanel({
                               className="flex items-center justify-between gap-2 flex-wrap"
                               onClick={(e) => e.stopPropagation()}
                             >
-                              <span className="mono text-[11px] font-semibold" style={{ color: "var(--secondary)" }}>
+                              <span className="mono text-[11px] font-semibold" style={{ color: "var(--primary)" }}>
                                 {s.setNumberText}
                               </span>
                               <div className="flex items-center gap-1.5">
@@ -324,7 +324,7 @@ export function StrengthSetsPanel({
                                     setEditingSet(null);
                                   }}
                                   className="px-2.5 py-1 rounded text-xs font-semibold cursor-pointer carbon-press"
-                                  style={{ background: "var(--secondary)", color: "#082016" }}
+                                  style={{ background: "var(--primary)", color: "var(--on-primary)" }}
                                 >
                                   ✓
                                 </button>

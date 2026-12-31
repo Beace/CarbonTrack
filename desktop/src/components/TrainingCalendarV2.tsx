@@ -298,14 +298,14 @@ export function TrainingCalendarV2({
                 className="p-2 rounded-xl border text-left flex flex-col justify-between gap-1 min-w-0 min-h-0 overflow-hidden cursor-pointer carbon-press"
                 style={{
                   background: isSelected
-                    ? "rgba(61, 214, 156, 0.08)"
+                    ? "rgba(255, 85, 65, 0.11)"
                     : cell.isToday
                     ? "rgba(255, 85, 65, 0.05)"
                     : "var(--bg-subpanel)",
                   borderColor: isSelected
-                    ? "var(--secondary)"
+                    ? "var(--primary)"
                     : cell.isToday
-                    ? "rgba(255, 85, 65, 0.45)"
+                    ? "rgba(255, 85, 65, 0.42)"
                     : "var(--outline-soft)",
                   opacity: cell.inCurrentMonth ? 1 : 0.36,
                 }}
@@ -372,7 +372,7 @@ export function TrainingCalendarV2({
       <div className={`min-w-0 min-h-0 carbon-card ${cardPad} flex flex-col justify-between gap-3 overflow-hidden`}>
         <div className="shrink-0 flex items-center justify-between gap-2 pb-2.5 border-b" style={{ borderColor: "var(--outline-soft)" }}>
           <div>
-            <div className="text-[11px] mono" style={{ color: "var(--secondary)" }}>
+            <div className="text-[11px] mono" style={{ color: "var(--primary)" }}>
               {tr(lang, "已选中日期", "Selected Date")}
             </div>
             <div className="text-[15px] font-semibold mt-0.5">
@@ -385,7 +385,7 @@ export function TrainingCalendarV2({
               type="button"
               onClick={handleUndoPlan}
               className="px-2 py-1 rounded-lg border text-[10.5px] mono flex items-center gap-1 cursor-pointer carbon-press"
-              style={{ background: "var(--surface-hi)", borderColor: "var(--outline)", color: "var(--secondary)" }}
+              style={{ background: "var(--surface-hi)", borderColor: "var(--outline)", color: "var(--primary)" }}
             >
               <RotateCcw className="w-3 h-3" />
               <span>⌘Z</span>
@@ -556,7 +556,7 @@ export function TrainingCalendarV2({
                           {localizeText(wk.summary, lang)}
                         </div>
                       </div>
-                      <Plus className="w-3.5 h-3.5 shrink-0 mt-0.5" style={{ color: "var(--secondary)" }} />
+                      <Plus className="w-3.5 h-3.5 shrink-0 mt-0.5" style={{ color: "var(--primary)" }} />
                     </button>
                   );
                 })}

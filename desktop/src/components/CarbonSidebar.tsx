@@ -13,11 +13,14 @@ import {
 import {
   BleHrStatus,
   HomeMetricKind,
+  MetricTimeRange,
   ResolvedLanguage,
   TelemetrySnapshot,
   WorkspaceTab,
 } from "../types";
 import { localizeText, tr } from "../i18n";
+import { formatShortcutBadge, ShortcutActionId, ShortcutMap } from "../shortcuts";
+import type { PreferencesSectionId } from "./PreferencesModal";
 
 /**
  * Compact 44x13px inline SVG monotone spline sparkline for sidebar telemetry rows.
@@ -47,11 +50,12 @@ function SidebarInlineSparkline({
     const padY = 2.2;
     const minV = Math.min(...ptsRaw);
     const maxV = Math.max(...ptsRaw);
+    const isFlat = maxV - minV < 1e-6;
     const span = Math.max(1e-3, maxV - minV);
 
     const coords = ptsRaw.map((v, idx) => ({
       x: padX + (idx / Math.max(1, ptsRaw.length - 1)) * (W - padX * 2),
-      y: padY + (1 - (v - minV) / span) * (H - padY * 2),
+      y: isFlat ? H * 0.5 : padY + (1 - (v - minV) / span) * (H - padY * 2),
     }));
 
     let d = `M ${coords[0].x.toFixed(1)} ${coords[0].y.toFixed(1)}`;
@@ -104,6 +108,8 @@ export function CarbonSidebar({
   onOpenPreferences,
   bleHr,
   onToggleBleHr,
+  shortcuts,
+  showCmdOverlay = false,
 }: {
   snapshot: TelemetrySnapshot;
   lang: ResolvedLanguage;
@@ -121,10 +127,17 @@ export function CarbonSidebar({
   onSelectTab: (tab: WorkspaceTab) => void;
   onSelectActivity: (activityId: string) => void;
   onOpenCalendarHub: () => void;
-  onOpenMetricCockpit: (kind: HomeMetricKind, accentColor: string, unit: string) => void;
-  onOpenPreferences: (section: "design" | "account" | "ai") => void;
+  onOpenMetricCockpit: (
+    kind: HomeMetricKind,
+    accentColor: string,
+    unit: string,
+    opts?: { title?: string; initialRange?: MetricTimeRange }
+  ) => void;
+  onOpenPreferences: (section: PreferencesSectionId) => void;
   bleHr?: BleHrStatus | null;
   onToggleBleHr?: () => void;
+  shortcuts: ShortcutMap;
+  showCmdOverlay?: boolean;
 }) {
   const now = new Date();
   const todayIso = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(
@@ -208,58 +221,76 @@ export function CarbonSidebar({
         ? Math.round(
             validWeekDays.reduce((acc, d) => acc + d.steps, 0) / validWeekDays.length
           )
-        : snapshot.steps.dailyGoal;
-    const curWeekRunKm =
-      snapshot.weeklyVolumes.length > 0
-        ? snapshot.weeklyVolumes[snapshot.weeklyVolumes.length - 1].distanceKm
-        : 0;
+        : snapshot.steps.totalSteps;
+
+    // Exact rolling 7-day running distance (`today - 6d .. today`) so sidebar value, sparkline, and 7D popup match 1:1
+    const rolling7dDates = Array.from({ length: 7 }, (_, i) => {
+      const d = new Date(now.getFullYear(), now.getMonth(), now.getDate() - (6 - i));
+      return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(
+        d.getDate()
+      ).padStart(2, "0")}`;
+    });
+    const runKmByDate = new Map<string, number>();
+    for (const act of snapshot.activities) {
+      if (act.category === "run") {
+        runKmByDate.set(act.isoDate, (runKmByDate.get(act.isoDate) ?? 0) + (act.distanceKm || 0));
+      }
+    }
+    const rolling7dRunSeries = rolling7dDates.map(
+      (iso) => Math.round((runKmByDate.get(iso) ?? 0) * 10) / 10
+    );
+    const rolling7dRunKm =
+      Math.round(rolling7dRunSeries.reduce((acc, v) => acc + v, 0) * 10) / 10;
+
     const recentHrvPts = snapshot.hrv.dailyPoints.slice(-7).filter((p) => p.value > 0);
     const avg7dHrv =
       recentHrvPts.length > 0
         ? Math.round(recentHrvPts.reduce((acc, p) => acc + p.value, 0) / recentHrvPts.length)
         : snapshot.hrv.lastNightAvgMs;
 
+    const rhrBase = snapshot.heartRate.sevenDayRestingAvgBpm || snapshot.heartRate.restingBpm || 54;
+    const rhrToday = snapshot.heartRate.restingBpm || rhrBase;
+    const rhr7dSpark = [rhrBase, rhrBase, rhrBase, rhrBase, rhrBase, rhrBase, rhrToday];
+
     if (activeTab === "today") {
       return [
         {
           kind: "heartRate" as HomeMetricKind,
-          label: tr(lang, "静息心率均", "7D RHR Avg"),
-          valueText: `${snapshot.heartRate.sevenDayRestingAvgBpm} bpm`,
+          label: tr(lang, "静息心率", "Resting HR"),
+          initialRange: "7D" as MetricTimeRange,
+          valueText: `${rhrBase} bpm`,
           stroke: "var(--text-sub)",
           cockpitAccent: "#FF6E5A",
           unit: "bpm",
-          series:
-            snapshot.heartRate.lastFourHoursSeries.length >= 2
-              ? snapshot.heartRate.lastFourHoursSeries
-              : snapshot.heartRate.series,
+          series: rhr7dSpark,
         },
         {
-          kind: "sleep" as HomeMetricKind,
-          label: tr(lang, "7日 HRV 均", "7D HRV Avg"),
+          kind: "hrv" as HomeMetricKind,
+          label: "HRV",
+          initialRange: "7D" as MetricTimeRange,
           valueText: avg7dHrv > 0 ? `${avg7dHrv} ms` : "--",
           stroke: "var(--secondary)",
           cockpitAccent: "#3DD69C",
           unit: "ms",
           series:
-            snapshot.hrv.series.length >= 2
-              ? snapshot.hrv.series
-              : snapshot.hrv.dailyPoints.map((p) => p.value),
+            recentHrvPts.length >= 2
+              ? recentHrvPts.map((p) => p.value)
+              : snapshot.hrv.series.slice(-7),
         },
         {
-          kind: "trainingLoad" as HomeMetricKind,
-          label: tr(lang, "本周跑量", "Week Run"),
-          valueText: `${curWeekRunKm.toFixed(1)} km`,
+          kind: "runDistance" as HomeMetricKind,
+          label: tr(lang, "累计跑量", "Run Dist"),
+          initialRange: "7D" as MetricTimeRange,
+          valueText: `${rolling7dRunKm.toFixed(1)} km`,
           stroke: "var(--secondary)",
           cockpitAccent: "#3DD69C",
           unit: "km",
-          series:
-            snapshot.weeklyVolumes.length >= 2
-              ? snapshot.weeklyVolumes.map((w) => w.distanceKm)
-              : [8, 12, 10, 14, 11, curWeekRunKm],
+          series: rolling7dRunSeries,
         },
         {
           kind: "steps" as HomeMetricKind,
-          label: tr(lang, "日均步数", "7D Steps"),
+          label: tr(lang, "日均步数", "Avg Steps"),
+          initialRange: "7D" as MetricTimeRange,
           valueText: avg7dSteps.toLocaleString(),
           stroke: "var(--text-sub)",
           cockpitAccent: "#3DD69C",
@@ -276,18 +307,17 @@ export function CarbonSidebar({
       {
         kind: "heartRate" as HomeMetricKind,
         label: tr(lang, "静息心率", "Resting HR"),
+        initialRange: "7D" as MetricTimeRange,
         valueText: `${snapshot.heartRate.restingBpm} bpm`,
         stroke: "var(--hr)",
         cockpitAccent: "#FF6E5A",
         unit: "bpm",
-        series:
-          snapshot.heartRate.lastFourHoursSeries.length >= 2
-            ? snapshot.heartRate.lastFourHoursSeries
-            : snapshot.heartRate.series,
+        series: rhr7dSpark,
       },
       {
         kind: "bodyBattery" as HomeMetricKind,
         label: tr(lang, "身体电量", "Body Battery"),
+        initialRange: "1D" as MetricTimeRange,
         valueText: `${snapshot.bodyBattery.currentScore} /100`,
         stroke: "var(--secondary)",
         cockpitAccent: "#3DD69C",
@@ -296,27 +326,29 @@ export function CarbonSidebar({
       },
       {
         kind: "stress" as HomeMetricKind,
-        label: tr(lang, "日间压力", "Stress"),
+        label: tr(lang, "日间压力", "Day Stress"),
+        initialRange: "1D" as MetricTimeRange,
         valueText: `${snapshot.stress.averageScore} ${tr(lang, "放松", "Calm")}`,
         stroke: "var(--text-sub)",
         cockpitAccent: "#E0A150",
-        unit: "pts",
+        unit: tr(lang, "分", "pts"),
         series: snapshot.stress.stressSeries,
       },
       {
         kind: "sleep" as HomeMetricKind,
         label: tr(lang, "昨晚睡眠", "Last Sleep"),
+        initialRange: "7D" as MetricTimeRange,
         valueText: tr(lang, `${snapshot.sleep.score} 分`, `${snapshot.sleep.score} pt`),
         stroke: "var(--secondary)",
         cockpitAccent: "#3DD69C",
-        unit: "pts",
+        unit: "h",
         series:
-          snapshot.hrv.series.length >= 2
-            ? snapshot.hrv.series
-            : snapshot.hrv.dailyPoints.map((p) => p.value),
+          recentHrvPts.length >= 2
+            ? recentHrvPts.map((p) => p.value)
+            : snapshot.hrv.series.slice(-7),
       },
     ];
-  }, [activeTab, snapshot, lang]);
+  }, [activeTab, snapshot, lang, todayIso]);
 
   // Zone 5: Recent workouts — skip today's featured workout when on `today` tab to avoid duplication
   const hasTodayFeaturedWorkout =
@@ -362,9 +394,10 @@ export function CarbonSidebar({
             <img
               src="/logo.png"
               alt="CarbonTrack"
-              className="w-7 h-7 rounded-lg object-cover border border-white/12 shrink-0"
+              className="w-7 h-7 rounded-lg object-cover border border-white/15 shrink-0"
+              style={{ boxShadow: "0 0 12px rgba(255, 68, 46, 0.18)" }}
             />
-            <span className="font-semibold text-[14.5px] tracking-tight truncate">
+            <span className="brand-wordmark text-[16.5px] truncate">
               CarbonTrack
             </span>
           </div>
@@ -452,42 +485,43 @@ export function CarbonSidebar({
           </div>
         </button>
 
-        {/* Zone 3: Primary Workspaces */}
+        {/* Zone 3: Primary Workspaces (Clean by default; Hold ⌘ overlays crisp keycaps!) */}
         <nav className="space-y-0.5 pb-3 border-b shrink-0" style={{ borderColor: "var(--outline-soft)" }}>
           {(
             [
-              ["today", tr(lang, "今日概览", "My Day"), Sparkles, null, "⌘1"],
+              ["today", tr(lang, "今日概览", "My Day"), Sparkles, null, "navToday"],
               [
                 "activities",
                 tr(lang, "运动记录", "Activities"),
                 Activity,
                 `${snapshot.activities.length}`,
-                "⌘2",
+                "navActivities",
               ],
               [
                 "trends",
                 tr(lang, "体能趋势", "Trends"),
                 TrendingUp,
                 snapshot.performance.vo2Max > 0 ? `VO2 ${Math.round(snapshot.performance.vo2Max)}` : null,
-                "⌘3",
+                "navTrends",
               ],
               [
                 "hub",
                 tr(lang, "训练计划", "Training"),
                 Trophy,
                 tr(lang, "日历", "Cal"),
-                "⌘4",
+                "navHub",
               ],
               [
                 "coach",
                 tr(lang, "AI 教练", "AI Coach"),
                 Bot,
                 agentSessionCount > 0 ? `${agentSessionCount}` : icloudActive ? "iCloud" : "AI",
-                "⌘5",
+                "navCoach",
               ],
-            ] as const
-          ).map(([id, title, Icon, countBadge, shortcut]) => {
+            ] as ReadonlyArray<readonly [WorkspaceTab, string, typeof Sparkles, string | null, ShortcutActionId]>
+          ).map(([id, title, Icon, countBadge, shortcutId]) => {
             const active = activeTab === id;
+            const shortcutLabel = formatShortcutBadge(shortcuts[shortcutId]);
             return (
               <button
                 key={id}
@@ -507,20 +541,24 @@ export function CarbonSidebar({
                   <Icon className="w-3.5 h-3.5 shrink-0" />
                   <span className="truncate">{title}</span>
                 </span>
-                <span className="relative z-10 flex items-center gap-1.5 shrink-0">
-                  {countBadge && (
-                    <span
-                      className="px-1.5 py-[0.5px] rounded text-[9.5px] mono font-semibold"
-                      style={{
-                        background: active ? "rgba(255, 85, 65, 0.16)" : "var(--surface)",
-                        color: active ? "var(--primary)" : "var(--text-muted)",
-                      }}
-                    >
-                      {countBadge}
-                    </span>
-                  )}
-                  <span className="mono text-[10px] opacity-60">{shortcut}</span>
-                </span>
+                {countBadge && (
+                  <span
+                    className={`relative z-10 px-1.5 py-[0.5px] rounded text-[9.5px] mono font-semibold shrink-0 transition-opacity duration-120 ${
+                      showCmdOverlay ? "opacity-0" : "opacity-100"
+                    }`}
+                    style={{
+                      background: active ? "rgba(255, 85, 65, 0.16)" : "var(--surface)",
+                      color: active ? "var(--primary)" : "var(--text-muted)",
+                    }}
+                  >
+                    {countBadge}
+                  </span>
+                )}
+                {showCmdOverlay && (
+                  <span className="cmd-keycap-overlay absolute right-2 top-1/2 -translate-y-1/2 z-20 px-1.5 py-[1px] rounded-md mono text-[10px] font-semibold pointer-events-none">
+                    {shortcutLabel}
+                  </span>
+                )}
               </button>
             );
           })}
@@ -534,7 +572,7 @@ export function CarbonSidebar({
               style={{ color: "var(--text-muted)" }}
             >
               {activeTab === "today"
-                ? tr(lang, "近 7 日基线参考", "7D BASELINE")
+                ? tr(lang, "近 7 日基线", "7D BASELINE")
                 : tr(lang, "今日生理速览", "TODAY VITALS")}
             </span>
             <ArrowUpRight className="w-3 h-3" style={{ color: "var(--text-muted)" }} />
@@ -545,7 +583,12 @@ export function CarbonSidebar({
               <button
                 key={row.kind}
                 type="button"
-                onClick={() => onOpenMetricCockpit(row.kind, row.cockpitAccent, row.unit)}
+                onClick={() =>
+                  onOpenMetricCockpit(row.kind, row.cockpitAccent, row.unit, {
+                    title: row.label,
+                    initialRange: row.initialRange,
+                  })
+                }
                 title={tr(lang, `查看${row.label}完整曲线`, `Inspect ${row.label} trend`)}
                 className="w-full px-2 py-[5px] rounded-lg flex items-center justify-between gap-2 text-left cursor-pointer sidebar-ghost-row"
               >
@@ -590,69 +633,73 @@ export function CarbonSidebar({
             </div>
 
             <div className="space-y-1">
-              {recentSessions.map((act, idx) => {
-                const isSelected = activeTab === "activities" && selectedActivityId === act.id;
-                const barColor =
-                  isSelected
+              {(() => {
+                const hasSelectedRecent =
+                  activeTab === "activities" &&
+                  recentSessions.some((a) => a.id === selectedActivityId);
+                return recentSessions.map((act, idx) => {
+                  const isSelected = activeTab === "activities" && selectedActivityId === act.id;
+                  const barColor = isSelected
                     ? "var(--primary)"
-                    : idx === 0
-                    ? "var(--secondary)"
-                    : "rgba(152, 157, 170, 0.36)";
+                    : !hasSelectedRecent && idx === 0
+                    ? "var(--primary)"
+                    : "rgba(152, 157, 170, 0.34)";
 
-                const rightMetric =
-                  act.category === "strength" && act.totalVolumeKg > 0
-                    ? act.totalVolumeKg >= 1000
-                      ? `${(act.totalVolumeKg / 1000).toFixed(1)} t`
-                      : `${Math.round(act.totalVolumeKg)} kg`
-                    : act.category === "run" && act.distanceKm >= 0.2
-                    ? `${act.distanceKm.toFixed(1)} km`
-                    : act.caloriesKcal > 0
-                    ? `${act.caloriesKcal} kcal`
-                    : act.distanceKm >= 0.2
-                    ? `${act.distanceKm.toFixed(1)} km`
-                    : act.avgHr > 0
-                    ? `${act.avgHr} bpm`
-                    : act.durationText;
+                  const rightMetric =
+                    act.category === "strength" && act.totalVolumeKg > 0
+                      ? act.totalVolumeKg >= 1000
+                        ? `${(act.totalVolumeKg / 1000).toFixed(1)} t`
+                        : `${Math.round(act.totalVolumeKg)} kg`
+                      : act.category === "run" && act.distanceKm >= 0.2
+                      ? `${act.distanceKm.toFixed(1)} km`
+                      : act.caloriesKcal > 0
+                      ? `${act.caloriesKcal} kcal`
+                      : act.distanceKm >= 0.2
+                      ? `${act.distanceKm.toFixed(1)} km`
+                      : act.avgHr > 0
+                      ? `${act.avgHr} bpm`
+                      : act.durationText;
 
-                return (
-                  <button
-                    key={act.id}
-                    type="button"
-                    onClick={() => onSelectActivity(act.id)}
-                    className="w-full px-2 py-1.5 rounded-lg flex items-center justify-between gap-2 text-left cursor-pointer sidebar-ghost-row"
-                    style={{
-                      background: isSelected ? "var(--surface)" : undefined,
-                    }}
-                  >
-                    <div className="flex items-center gap-2 min-w-0">
-                      <span
-                        className="w-[3px] h-6 rounded-full shrink-0"
-                        style={{ background: barColor }}
-                      />
-                      <div className="min-w-0">
-                        <div
-                          className="text-[12px] font-medium truncate leading-tight"
-                          style={{ color: "var(--text-main)" }}
-                        >
-                          {localizeText(act.title, lang)}
-                        </div>
-                        <div
-                          className="text-[10px] mono truncate mt-0.5"
-                          style={{ color: "var(--text-muted)" }}
-                        >
-                          {act.isoDate.slice(5).replace("-", "/")} · {act.durationText}
+                  return (
+                    <button
+                      key={act.id}
+                      type="button"
+                      onClick={() => onSelectActivity(act.id)}
+                      className="w-full px-2 py-1.5 rounded-lg flex items-center justify-between gap-2 text-left cursor-pointer sidebar-ghost-row"
+                      style={{
+                        background: isSelected ? "var(--surface)" : undefined,
+                      }}
+                    >
+                      <div className="flex items-center gap-2 min-w-0">
+                        <span
+                          className="w-[3px] h-6 rounded-full shrink-0"
+                          style={{ background: barColor }}
+                        />
+                        <div className="min-w-0">
+                          <div
+                            className="text-[12px] font-medium truncate leading-tight"
+                            style={{ color: "var(--text-main)" }}
+                          >
+                            {localizeText(act.title, lang)}
+                          </div>
+                          <div
+                            className="text-[10px] mono truncate mt-0.5"
+                            style={{ color: "var(--text-muted)" }}
+                          >
+                            {act.isoDate.slice(5).replace("-", "/")} · {act.durationText}
+                          </div>
                         </div>
                       </div>
-                    </div>
-                    <span
-                      className="mono text-[11px] font-semibold shrink-0"
-                      style={{ color: isSelected ? "var(--text-main)" : "var(--text-sub)" }}
-                    >
-                      {rightMetric}
-                    </span>
-                  </button>
-                );
-              })}
+                      <span
+                        className="mono text-[11px] font-semibold shrink-0"
+                        style={{ color: isSelected ? "var(--text-main)" : "var(--text-sub)" }}
+                      >
+                        {rightMetric}
+                      </span>
+                    </button>
+                  );
+                });
+              })()}
             </div>
           </div>
         )}
@@ -703,17 +750,21 @@ export function CarbonSidebar({
 
         {/* User Profile & Watch Pod (with integrated Watch BLE Heart Rate toggle) */}
         <div
-          onClick={() => onOpenPreferences(snapshot.isConnected ? "design" : "account")}
+          onClick={() => onOpenPreferences(snapshot.isConnected ? "general" : "account")}
           role="button"
           tabIndex={0}
           onKeyDown={(e) => {
             if (e.key === "Enter" || e.key === " ") {
               e.preventDefault();
-              onOpenPreferences(snapshot.isConnected ? "design" : "account");
+              onOpenPreferences(snapshot.isConnected ? "general" : "account");
             }
           }}
-          title={tr(lang, "打开偏好设置 (⌘,)", "Open Preferences (⌘,)")}
-          className="w-full flex items-center gap-2.5 p-2.5 rounded-xl border text-left cursor-pointer carbon-press"
+          title={tr(
+            lang,
+            `打开偏好设置 (${formatShortcutBadge(shortcuts.openPreferences)})`,
+            `Open Preferences (${formatShortcutBadge(shortcuts.openPreferences)})`
+          )}
+          className="w-full flex items-center gap-2 p-2.5 rounded-xl border text-left cursor-pointer carbon-press"
           style={{ background: "var(--surface)", borderColor: "var(--outline)" }}
         >
           <div className="relative shrink-0">
@@ -737,8 +788,13 @@ export function CarbonSidebar({
               </div>
             )}
             <span
-              className="absolute -bottom-1 left-1/2 -translate-x-1/2 px-1.5 py-[0.5px] rounded-full text-[9px] mono font-bold text-white"
-              style={{ background: "var(--primary-container)" }}
+              className="absolute -bottom-1 left-1/2 -translate-x-1/2 px-1.5 py-[0.5px] rounded-full text-[9px] mono font-semibold border whitespace-nowrap"
+              style={{
+                background: "var(--surface-hi)",
+                borderColor: "var(--outline-hover)",
+                color: "var(--text-main)",
+                boxShadow: "0 2px 6px rgba(0, 0, 0, 0.35)",
+              }}
             >
               Lv.{snapshot.userLevel}
             </span>
@@ -747,113 +803,123 @@ export function CarbonSidebar({
             <div className="text-[13px] font-semibold truncate">
               {localizeText(snapshot.userFullName.split("·")[0].trim(), lang)}
             </div>
-            <div className="flex items-center gap-1.5 mt-0.5 min-w-0">
-              {snapshot.isConnected ? (
-                <div
-                  className="text-[11px] mono flex items-center gap-1 min-w-0"
-                  style={{ color: "var(--text-sub)" }}
-                >
-                  <Watch className="w-3 h-3 shrink-0" style={{ color: "var(--secondary)" }} />
-                  <span className="truncate">
-                    {localizeText(snapshot.deviceShortLabel || snapshot.deviceModelCode, lang)}
-                  </span>
-                </div>
-              ) : (
-                <div
-                  className="text-[10.5px] mono flex items-center gap-1 min-w-0"
-                  style={{ color: "var(--tertiary)" }}
-                >
-                  <Watch className="w-3 h-3 shrink-0" style={{ color: "var(--tertiary)" }} />
-                  <span className="truncate">
-                    {(snapshot.deviceModelCode || "FR255") + " · " + tr(lang, "未登录", "Sign in")}
-                  </span>
-                </div>
-              )}
-
-              {onToggleBleHr && (() => {
-                const isLive = Boolean(bleHr?.isStreaming && bleHr.liveBpm != null);
-                const isScanning = Boolean(bleHr?.isListening && !isLive);
-                const isDenied = bleHr?.state === "unauthorized";
-                return (
-                  <button
-                    type="button"
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      onToggleBleHr();
-                    }}
-                    title={
-                      isLive
-                        ? tr(
-                            lang,
-                            `蓝牙实时心率直连中 (${bleHr?.liveBpm} bpm${bleHr?.latestRrMs ? ` · RR ${bleHr.latestRrMs}ms` : ""}) · 点击停止`,
-                            `1Hz BLE Live HR (${bleHr?.liveBpm} bpm${bleHr?.latestRrMs ? ` · RR ${bleHr.latestRrMs}ms` : ""}) · Click to stop`
-                          )
-                        : isScanning
-                        ? tr(
-                            lang,
-                            "正在监听手表「心率推送」(BLE 0x180D) · 点击停止",
-                            "Scanning watch HR Broadcast (BLE 0x180D) · Click to stop"
-                          )
-                        : isDenied
-                        ? tr(
-                            lang,
-                            "蓝牙权限未开启 · 请在系统设置中授权 CarbonTrack",
-                            "Bluetooth permission denied · Enable in System Settings"
-                          )
-                        : tr(
-                            lang,
-                            "点击开启手表 1Hz 蓝牙实时心率 (BLE 0x180D)",
-                            "Connect 1Hz BLE Live Heart Rate (0x180D)"
-                          )
-                    }
-                    aria-label={tr(lang, "切换蓝牙实时心率", "Toggle BLE Live Heart Rate")}
-                    className="relative w-5 h-5 rounded-md border flex items-center justify-center shrink-0 cursor-pointer carbon-press"
-                    style={{
-                      background: isLive
-                        ? "rgba(255, 85, 65, 0.16)"
-                        : isScanning
-                        ? "rgba(61, 214, 156, 0.14)"
-                        : isDenied
-                        ? "rgba(245, 158, 11, 0.14)"
-                        : "var(--surface-hi)",
-                      borderColor: isLive
-                        ? "rgba(255, 85, 65, 0.48)"
-                        : isScanning
-                        ? "rgba(61, 214, 156, 0.38)"
-                        : isDenied
-                        ? "rgba(245, 158, 11, 0.42)"
-                        : "var(--outline)",
-                      color: isLive
-                        ? "var(--hr)"
-                        : isScanning
-                        ? "var(--secondary)"
-                        : isDenied
-                        ? "var(--tertiary)"
-                        : "var(--text-muted)",
-                    }}
-                  >
-                    <Bluetooth className={`w-3 h-3 ${isScanning ? "animate-pulse" : ""}`} />
-                    {isLive && (
-                      <span
-                        className="absolute -top-0.5 -right-0.5 w-1.5 h-1.5 rounded-full animate-pulse"
-                        style={{ background: "var(--hr)" }}
-                      />
-                    )}
-                  </button>
-                );
-              })()}
-            </div>
+            {snapshot.isConnected ? (
+              <div
+                className="text-[11px] mono flex items-center gap-1 mt-0.5 min-w-0"
+                style={{ color: "var(--text-sub)" }}
+              >
+                <Watch className="w-3 h-3 shrink-0" style={{ color: "var(--secondary)" }} />
+                <span className="truncate">
+                  {localizeText(snapshot.deviceShortLabel || snapshot.deviceModelCode, lang)}
+                </span>
+              </div>
+            ) : (
+              <div
+                className="text-[10.5px] mono flex items-center gap-1 mt-0.5 min-w-0"
+                style={{ color: "var(--tertiary)" }}
+              >
+                <Watch className="w-3 h-3 shrink-0" style={{ color: "var(--tertiary)" }} />
+                <span className="truncate">
+                  {(snapshot.deviceModelCode || "FR255") + " · " + tr(lang, "未登录", "Sign in")}
+                </span>
+              </div>
+            )}
           </div>
-          <span
-            className="w-7 h-7 rounded-lg flex items-center justify-center shrink-0 border"
-            style={{
-              background: "var(--surface-hi)",
-              borderColor: "var(--outline)",
-              color: "var(--text-sub)",
-            }}
-          >
-            <Settings className="w-3.5 h-3.5" />
-          </span>
+
+          <div className="flex items-center gap-1.5 shrink-0">
+            {onToggleBleHr && (() => {
+              const isLive = Boolean(bleHr?.isStreaming && bleHr.liveBpm != null);
+              const isScanning = Boolean(bleHr?.isListening && !isLive);
+              const isDenied = bleHr?.state === "unauthorized";
+              return (
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    onToggleBleHr();
+                  }}
+                  title={
+                    isLive
+                      ? tr(
+                          lang,
+                          `蓝牙实时心率直连中 (${bleHr?.liveBpm} bpm${bleHr?.latestRrMs ? ` · RR ${bleHr.latestRrMs}ms` : ""}) · 点击停止`,
+                          `1Hz BLE Live HR (${bleHr?.liveBpm} bpm${bleHr?.latestRrMs ? ` · RR ${bleHr.latestRrMs}ms` : ""}) · Click to stop`
+                        )
+                      : isScanning
+                      ? tr(
+                          lang,
+                          "正在监听手表「心率推送」(BLE 0x180D) · 点击停止",
+                          "Scanning watch HR Broadcast (BLE 0x180D) · Click to stop"
+                        )
+                      : isDenied
+                      ? tr(
+                          lang,
+                          "蓝牙权限未开启 · 请在系统设置中授权 CarbonTrack",
+                          "Bluetooth permission denied · Enable in System Settings"
+                        )
+                      : tr(
+                          lang,
+                          "点击开启手表 1Hz 蓝牙实时心率 (BLE 0x180D)",
+                          "Connect 1Hz BLE Live Heart Rate (0x180D)"
+                        )
+                  }
+                  aria-label={tr(lang, "切换蓝牙实时心率", "Toggle BLE Live Heart Rate")}
+                  className="relative w-7 h-7 rounded-lg border flex items-center justify-center shrink-0 cursor-pointer carbon-press"
+                  style={{
+                    background: isLive
+                      ? "rgba(255, 85, 65, 0.16)"
+                      : isScanning
+                      ? "rgba(61, 214, 156, 0.14)"
+                      : isDenied
+                      ? "rgba(245, 158, 11, 0.14)"
+                      : "var(--surface-hi)",
+                    borderColor: isLive
+                      ? "rgba(255, 85, 65, 0.48)"
+                      : isScanning
+                      ? "rgba(61, 214, 156, 0.38)"
+                      : isDenied
+                      ? "rgba(245, 158, 11, 0.42)"
+                      : "var(--outline)",
+                    color: isLive
+                      ? "var(--primary)"
+                      : isScanning
+                      ? "var(--secondary)"
+                      : isDenied
+                      ? "var(--tertiary)"
+                      : "var(--text-sub)",
+                  }}
+                >
+                  <Bluetooth className={`w-3.5 h-3.5 ${isScanning ? "animate-pulse" : ""}`} />
+                  {isLive && (
+                    <span
+                      className="absolute -top-0.5 -right-0.5 w-1.5 h-1.5 rounded-full animate-pulse"
+                      style={{ background: "var(--primary)" }}
+                    />
+                  )}
+                  {showCmdOverlay && (
+                    <span className="cmd-keycap-overlay absolute -top-6 left-1/2 -translate-x-1/2 z-30 px-1.5 py-[1px] rounded-md mono text-[9.5px] font-semibold whitespace-nowrap pointer-events-none">
+                      {formatShortcutBadge(shortcuts.toggleBleHr)}
+                    </span>
+                  )}
+                </button>
+              );
+            })()}
+            <span
+              className="relative w-7 h-7 rounded-lg flex items-center justify-center shrink-0 border"
+              style={{
+                background: "var(--surface-hi)",
+                borderColor: "var(--outline)",
+                color: "var(--text-sub)",
+              }}
+            >
+              <Settings className="w-3.5 h-3.5" />
+              {showCmdOverlay && (
+                <span className="cmd-keycap-overlay absolute -top-6 left-1/2 -translate-x-1/2 z-30 px-1.5 py-[1px] rounded-md mono text-[9.5px] font-semibold whitespace-nowrap pointer-events-none">
+                  {formatShortcutBadge(shortcuts.openPreferences)}
+                </span>
+              )}
+            </span>
+          </div>
         </div>
       </div>
     </aside>

@@ -14,6 +14,8 @@ export interface DesignPreferences {
 
 export type HomeMetricKind =
   | "heartRate"
+  | "hrv"
+  | "runDistance"
   | "bodyBattery"
   | "stress"
   | "steps"

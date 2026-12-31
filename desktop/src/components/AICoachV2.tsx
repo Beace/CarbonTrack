@@ -736,9 +736,9 @@ export function AICoachV2({
           onClick={onNewSession}
           className="w-full py-2 px-3 rounded-xl border text-[12.5px] font-semibold flex items-center justify-center gap-1.5 cursor-pointer carbon-press shrink-0"
           style={{
-            background: activeSessionId === null ? "rgba(61,214,156,0.12)" : "var(--surface)",
-            borderColor: activeSessionId === null ? "rgba(61,214,156,0.4)" : "var(--outline)",
-            color: activeSessionId === null ? "var(--secondary)" : "var(--text-main)",
+            background: activeSessionId === null ? "rgba(255, 85, 65, 0.13)" : "var(--surface)",
+            borderColor: activeSessionId === null ? "rgba(255, 85, 65, 0.46)" : "var(--outline)",
+            color: activeSessionId === null ? "var(--primary)" : "var(--text-main)",
           }}
         >
           <Plus className="w-3.5 h-3.5" />
@@ -848,8 +848,8 @@ export function AICoachV2({
                     onClick={() => setRangePreset(k)}
                     className="px-2.5 py-1 rounded-md text-[11.5px] mono font-semibold cursor-pointer carbon-press"
                     style={{
-                      background: active ? "var(--surface-hi)" : "transparent",
-                      color: active ? "var(--secondary)" : "var(--text-sub)",
+                      background: active ? "rgba(255, 85, 65, 0.14)" : "transparent",
+                      color: active ? "var(--primary)" : "var(--text-sub)",
                     }}
                   >
                     {lbl}
@@ -914,7 +914,7 @@ export function AICoachV2({
                 <div className="flex items-center gap-2">
                   <span
                     className="w-7 h-7 rounded-lg flex items-center justify-center border"
-                    style={{ background: "rgba(61,214,156,0.12)", borderColor: "rgba(61,214,156,0.3)", color: "var(--secondary)" }}
+                    style={{ background: "rgba(255, 85, 65, 0.12)", borderColor: "rgba(255, 85, 65, 0.36)", color: "var(--primary)" }}
                   >
                     <Bot className="w-4 h-4" />
                   </span>
@@ -1021,7 +1021,7 @@ export function AICoachV2({
                     >
                       <div className="flex items-start justify-between gap-2">
                         <div className="flex items-center gap-2">
-                          <Icon className="w-4 h-4 shrink-0" style={{ color: "var(--secondary)" }} />
+                          <Icon className="w-4 h-4 shrink-0" style={{ color: "var(--primary)" }} />
                           <span className="font-semibold text-[14px]" style={{ color: "var(--text-main)" }}>
                             {pr.title}
                           </span>
@@ -1084,7 +1084,7 @@ export function AICoachV2({
                                 type="button"
                                 onClick={() => applyProposedPlanToCalendar(msg.proposedPlan)}
                                 className="px-3 py-1 rounded-lg text-[11.5px] font-semibold cursor-pointer carbon-press"
-                                style={{ background: "var(--secondary)", color: "#082016" }}
+                                style={{ background: "var(--primary)", color: "var(--on-primary)" }}
                               >
                                 {tr(lang, "一键排入本机日历", "Apply to Local Calendar")}
                               </button>

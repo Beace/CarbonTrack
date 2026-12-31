@@ -202,6 +202,31 @@ export async function setWidgetLanguage(lang: "en" | "zh"): Promise<void> {
   await invoke("set_widget_language", { lang });
 }
 
+export async function refreshWidgetsNow(): Promise<void> {
+  if (!isTauriRuntime()) return;
+  await invoke("refresh_widgets_now");
+}
+
+export async function getKeepInMenuBar(): Promise<boolean> {
+  if (!isTauriRuntime()) return true;
+  return await invoke<boolean>("get_keep_in_menu_bar");
+}
+
+export async function setKeepInMenuBar(enabled: boolean): Promise<void> {
+  if (!isTauriRuntime()) return;
+  await invoke("set_keep_in_menu_bar", { enabled });
+}
+
+export async function getBleAutoStart(): Promise<boolean> {
+  if (!isTauriRuntime()) return false;
+  return await invoke<boolean>("get_ble_auto_start");
+}
+
+export async function setBleAutoStart(enabled: boolean): Promise<void> {
+  if (!isTauriRuntime()) return;
+  await invoke("set_ble_auto_start", { enabled });
+}
+
 export async function getCaptureConfig(): Promise<string | null> {
   if (!isTauriRuntime()) return null;
   return await invoke<string | null>("get_capture_config");

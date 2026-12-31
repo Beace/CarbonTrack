@@ -17,7 +17,7 @@ pub const HEART_RATE_MEASUREMENT_UUID: Uuid =
     Uuid::from_u128(0x00002a37_0000_1000_8000_00805f9b34fb);
 
 const STALE_PACKET_SECS: i64 = 13;
-const ROLLING_SERIES_LIMIT: usize = 46;
+const ROLLING_SERIES_LIMIT: usize = 64;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ParsedHeartRatePacket {

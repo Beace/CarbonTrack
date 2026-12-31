@@ -1,6 +1,6 @@
 [package]
 name = "carbontrack-desktop"
-version = "1.1.1"
+version = "1.1.2"
 description = "CarbonTrack Desktop Biometric & Workout Telemetry Cockpit"
 authors = ["Beace"]
 edition = "2021"
