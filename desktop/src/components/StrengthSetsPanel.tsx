@@ -28,19 +28,60 @@ interface UndoEntry {
 }
 
 function inferMuscleGroupsForExercise(rawCategory: string, name: string): string[] {
-  const s = `${rawCategory} ${name}`.toUpperCase();
-  const out: string[] = [];
-  if (s.includes("BENCH") || s.includes("CHEST") || s.includes("FLY") || s.includes("PUSH_UP") || s.includes("卧推") || s.includes("夹胸") || s.includes("胸")) out.push("chest");
-  if (s.includes("ROW") || s.includes("PULL") || s.includes("LAT") || s.includes("DEADLIFT") || s.includes("背") || s.includes("划船") || s.includes("下拉")) out.push("back");
-  if (s.includes("SHOULDER") || s.includes("DELT") || s.includes("RAISE") || s.includes("OVERHEAD") || s.includes("肩") || s.includes("推举") || s.includes("平举")) out.push("shoulders");
-  if (s.includes("CURL") || s.includes("BICEP") || s.includes("二头") || s.includes("弯举")) out.push("biceps");
-  if (s.includes("TRICEP") || s.includes("DIP") || s.includes("EXTENSION") || s.includes("三头") || s.includes("臂屈伸") || s.includes("下压")) out.push("triceps");
-  if (s.includes("SQUAT") || s.includes("LEG_PRESS") || s.includes("LUNGE") || s.includes("QUAD") || s.includes("深蹲") || s.includes("腿举") || s.includes("股四")) out.push("quads");
-  if (s.includes("HAMSTRING") || s.includes("LEG_CURL") || s.includes("ROMANIAN") || s.includes("腿弯举") || s.includes("腘绳")) out.push("hamstrings");
-  if (s.includes("HIP_THRUST") || s.includes("GLUTE") || s.includes("臀")) out.push("glutes");
-  if (s.includes("CRUNCH") || s.includes("PLANK") || s.includes("CORE") || s.includes("AB") || s.includes("腹") || s.includes("核心")) out.push("core");
-  if (s.includes("CALF") || s.includes("提踵") || s.includes("小腿")) out.push("calves");
-  return out;
+  const cat = (rawCategory || "").trim().toUpperCase();
+  if (!cat || cat === "UNKNOWN" || cat === "REST" || cat === "NONE" || cat === "STRENGTH") {
+    return [];
+  }
+  const exact: Record<string, string[]> = {
+    BENCH_PRESS: ["chest", "shoulders", "triceps"],
+    PUSH_UP: ["chest", "core", "shoulders", "triceps"],
+    FLYE: ["chest", "shoulders"],
+    ROW: ["back", "biceps", "lowerBack", "shoulders"],
+    PULL_UP: ["back", "biceps", "forearms", "shoulders"],
+    SHRUG: ["back", "shoulders"],
+    SHOULDER_PRESS: ["shoulders", "chest", "triceps", "back"],
+    LATERAL_RAISE: ["shoulders", "back"],
+    SHOULDER_STABILITY: ["shoulders"],
+    BATTLE_ROPE: ["shoulders"],
+    SQUAT: ["quads", "glutes", "hamstrings"],
+    LUNGE: ["quads", "glutes", "hamstrings"],
+    DEADLIFT: ["hamstrings", "lowerBack", "back", "forearms", "quads", "glutes"],
+    HYPEREXTENSION: ["lowerBack", "glutes", "hamstrings"],
+    HIP_RAISE: ["glutes", "hamstrings"],
+    HIP_STABILITY: ["glutes", "quads"],
+    HIP_SWING: ["quads", "shoulders", "glutes", "hamstrings", "calves"],
+    LEG_CURL: ["hamstrings"],
+    CALF_RAISE: ["calves"],
+    CURL: ["biceps", "forearms"],
+    TRICEPS_EXTENSION: ["triceps"],
+    CARRY: ["forearms"],
+    CRUNCH: ["core"],
+    CHOP: ["core"],
+    CORE: ["core", "glutes"],
+    PLANK: ["core", "shoulders"],
+    SIT_UP: ["core", "glutes"],
+    LEG_RAISE: ["core", "glutes", "quads"],
+  };
+  if (exact[cat]) return exact[cat];
+
+  const s = `${cat} ${name}`.toUpperCase();
+  if (s.includes("BENCH") || s.includes("卧推")) return ["chest", "shoulders", "triceps"];
+  if (s.includes("PUSH_UP") || s.includes("俯卧撑")) return ["chest", "core", "shoulders", "triceps"];
+  if (s.includes("FLY") || s.includes("夹胸")) return ["chest", "shoulders"];
+  if (s.includes("ROW") || s.includes("划船")) return ["back", "biceps", "lowerBack", "shoulders"];
+  if (s.includes("PULL") || s.includes("LAT") || s.includes("下拉") || s.includes("引体")) return ["back", "biceps", "forearms", "shoulders"];
+  if (s.includes("SHOULDER") || s.includes("OVERHEAD") || s.includes("LATERAL") || s.includes("肩") || s.includes("推举") || s.includes("平举")) return ["shoulders", "back", "triceps"];
+  if (s.includes("DEADLIFT") || s.includes("硬拉")) return ["hamstrings", "lowerBack", "back", "forearms", "quads", "glutes"];
+  if (s.includes("HYPEREXTENSION") || s.includes("山羊挺身")) return ["lowerBack", "glutes", "hamstrings"];
+  if (s.includes("LEG_CURL") || s.includes("腿弯举")) return ["hamstrings"];
+  if (s.includes("SQUAT") || s.includes("LEG_PRESS") || s.includes("LUNGE") || s.includes("深蹲") || s.includes("腿举") || s.includes("弓步")) return ["quads", "glutes", "hamstrings"];
+  if (s.includes("HIP_RAISE") || s.includes("HIP_THRUST") || s.includes("臀")) return ["glutes", "hamstrings"];
+  if (s.includes("TRICEP") || s.includes("DIP") || s.includes("三头") || s.includes("臂屈伸")) return ["triceps"];
+  if (s.includes("CURL") || s.includes("BICEP") || s.includes("弯举")) return ["biceps", "forearms"];
+  if (s.includes("FOREARM") || s.includes("CARRY") || s.includes("前臂")) return ["forearms"];
+  if (s.includes("CRUNCH") || s.includes("PLANK") || s.includes("SIT_UP") || s.includes("CORE") || s.includes("ABS") || s.includes("卷腹") || s.includes("平板")) return ["core"];
+  if (s.includes("CALF") || s.includes("提踵")) return ["calves"];
+  return [];
 }
 
 export function StrengthSetsPanel({

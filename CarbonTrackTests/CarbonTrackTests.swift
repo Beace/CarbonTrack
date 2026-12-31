@@ -1007,6 +1007,8 @@ struct CarbonTrackTests {
 
         #expect(AnatomicalMuscleFigureView.hitTest(isFront: false, at: CGPoint(x: 52 + 14, y: 78), in: canvasSize) == .back)
         #expect(AnatomicalMuscleFigureView.hitTest(isFront: false, at: CGPoint(x: 52 - 14, y: 78), in: canvasSize) == .back)
+        #expect(AnatomicalMuscleFigureView.hitTest(isFront: false, at: CGPoint(x: 52 + 5, y: 92), in: canvasSize) == .lowerBack)
+        #expect(AnatomicalMuscleFigureView.hitTest(isFront: true, at: CGPoint(x: 52 + 32, y: 108), in: canvasSize) == .forearms)
         #expect(AnatomicalMuscleFigureView.hitTest(isFront: false, at: CGPoint(x: 52 + 31, y: 78), in: canvasSize) == .triceps)
         #expect(AnatomicalMuscleFigureView.hitTest(isFront: false, at: CGPoint(x: 52 + 12, y: 118), in: canvasSize) == .glutes)
         #expect(AnatomicalMuscleFigureView.hitTest(isFront: false, at: CGPoint(x: 52 + 16, y: 150), in: canvasSize) == .hamstrings)
@@ -1016,5 +1018,25 @@ struct CarbonTrackTests {
             let pal = theme.anatomicalMusclePalette
             #expect(pal.primaryCore == theme.palette.primary)
         }
+    }
+
+    @Test
+    func garminMuscleMapParitySkipsUnknownAndPreservesPrimarySemantics() {
+        // Real Garmin workout: 18 UNKNOWN + 7 SQUAT + 2 ROW
+        var inputs: [(token: String, reps: Int)] = Array(repeating: (token: "UNKNOWN", reps: 12), count: 18)
+        inputs += Array(repeating: (token: "SQUAT", reps: 12), count: 7)
+        inputs += Array(repeating: (token: "ROW", reps: 6), count: 2)
+
+        let activations = MuscleMapMapper.computeActivations(from: inputs)
+        let primaries = Set(activations.filter(\.isPrimary).map(\.group))
+        let secondaries = Set(activations.filter { !$0.isPrimary }.map(\.group))
+
+        let allGroups = Set(activations.map(\.group))
+        let excluded: Set<MuscleGroupKind> = [.core, .chest, .triceps, .forearms]
+        #expect(primaries == [.quads, .glutes, .back])
+        #expect(secondaries == [.hamstrings, .lowerBack, .shoulders, .biceps])
+        #expect(allGroups.isDisjoint(with: excluded))
+        #expect(activations.first(where: { $0.group == .back })?.setsCount == 2)
+        #expect(activations.first(where: { $0.group == .quads })?.setsCount == 7)
     }
 }

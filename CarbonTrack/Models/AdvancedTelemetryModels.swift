@@ -276,8 +276,10 @@ nonisolated enum MuscleGroupKind: String, CaseIterable, Codable, Identifiable, S
     case chest
     case shoulders
     case back
+    case lowerBack
     case biceps
     case triceps
+    case forearms
     case core
     case glutes
     case quads
@@ -291,8 +293,10 @@ nonisolated enum MuscleGroupKind: String, CaseIterable, Codable, Identifiable, S
         case .chest: tr("胸大肌", "Chest")
         case .shoulders: tr("三角肌", "Shoulders")
         case .back: tr("背阔与上背", "Back & Lats")
+        case .lowerBack: tr("下背竖脊肌", "Lower Back")
         case .biceps: tr("肱二头肌", "Biceps")
         case .triceps: tr("肱三头肌", "Triceps")
+        case .forearms: tr("前臂肌群", "Forearms")
         case .core: tr("腹肌核心", "Core & Abs")
         case .glutes: tr("臀大肌", "Glutes")
         case .quads: tr("股四头肌", "Quads")
@@ -303,8 +307,8 @@ nonisolated enum MuscleGroupKind: String, CaseIterable, Codable, Identifiable, S
 
     var isFrontPrimaryView: Bool {
         switch self {
-        case .chest, .shoulders, .biceps, .core, .quads: true
-        case .back, .triceps, .glutes, .hamstrings, .calves: false
+        case .chest, .shoulders, .biceps, .forearms, .core, .quads: true
+        case .back, .lowerBack, .triceps, .glutes, .hamstrings, .calves: false
         }
     }
 }
@@ -312,77 +316,208 @@ nonisolated enum MuscleGroupKind: String, CaseIterable, Codable, Identifiable, S
 nonisolated struct MuscleActivationItem: Codable, Equatable, Identifiable, Sendable {
     var id: String { group.rawValue }
     var group: MuscleGroupKind
-    var intensity: Double                   // 0.0...1.0 (1.0 = primary, 0.45 = secondary)
+    var intensity: Double                   // Primary: 0.72...1.0, Secondary: 0.34...0.54
     var setsCount: Int
     var repsCount: Int
     var isPrimary: Bool
 }
 
 nonisolated enum MuscleMapMapper {
+    /// Authoritative Garmin Connect (`Exercises.json`) primary & secondary muscle mapping.
+    /// Unrecognized / `UNKNOWN` sets return empty arrays — never fabricate muscles.
+    static func garminMuscles(for rawToken: String) -> (primary: [MuscleGroupKind], secondary: [MuscleGroupKind]) {
+        let trimmed = rawToken.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return ([], []) }
+
+        let upper = trimmed.uppercased()
+        let parts = upper.split(whereSeparator: { $0.isWhitespace || $0 == "," || $0 == ";" }).map(String.init)
+        let first = parts.first ?? upper
+
+        // Skip explicitly unclassified / rest sets just like Garmin Connect App
+        if first == "UNKNOWN" || first == "REST" || first == "NONE" || first == "STRENGTH"
+            || upper == "未知" || upper == "自由抗阻动作"
+        {
+            return ([], [])
+        }
+
+        // 1. Exact official Garmin Connect `Exercises.json` category table (all 47 categories)
+        switch first {
+        case "BENCH_PRESS":
+            return ([.chest], [.shoulders, .triceps])
+        case "PUSH_UP":
+            return ([.chest], [.core, .shoulders, .triceps])
+        case "FLYE":
+            return ([.chest], [.shoulders])
+        case "ROW":
+            return ([.back], [.biceps, .lowerBack, .shoulders])
+        case "PULL_UP":
+            return ([.back], [.biceps, .forearms, .shoulders])
+        case "SHRUG":
+            return ([.back], [.shoulders])
+        case "SHOULDER_PRESS":
+            return ([.shoulders], [.chest, .triceps, .back])
+        case "LATERAL_RAISE":
+            return ([.shoulders], [.back])
+        case "SHOULDER_STABILITY", "BATTLE_ROPE":
+            return ([.shoulders], [])
+        case "SQUAT", "LUNGE":
+            return ([.quads, .glutes], [.hamstrings])
+        case "DEADLIFT":
+            return ([.hamstrings, .lowerBack], [.back, .forearms, .quads, .glutes])
+        case "HYPEREXTENSION":
+            return ([.lowerBack], [.glutes, .hamstrings])
+        case "HIP_RAISE":
+            return ([.glutes], [.hamstrings])
+        case "HIP_STABILITY":
+            return ([.glutes, .quads], [])
+        case "HIP_SWING":
+            return ([.quads, .shoulders], [.glutes, .hamstrings, .calves])
+        case "LEG_CURL":
+            return ([.hamstrings], [])
+        case "CALF_RAISE":
+            return ([.calves], [])
+        case "CURL":
+            return ([.biceps], [.forearms])
+        case "TRICEPS_EXTENSION":
+            return ([.triceps], [])
+        case "CARRY":
+            return ([.forearms], [])
+        case "CRUNCH", "CHOP":
+            return ([.core], [])
+        case "CORE":
+            return ([.core], [.glutes])
+        case "PLANK":
+            return ([.core], [.shoulders])
+        case "SIT_UP":
+            return ([.core], [.glutes])
+        case "LEG_RAISE":
+            return ([.core, .glutes], [.quads])
+        case "SLEDGE_HAMMER":
+            return ([.core, .back, .forearms], [.biceps, .triceps, .shoulders])
+        case "TIRE":
+            return ([.biceps, .glutes, .hamstrings, .quads], [.core, .chest, .back, .lowerBack, .shoulders, .triceps])
+        case "ELLIPTICAL":
+            return ([.quads, .glutes, .hamstrings, .calves], [.shoulders, .triceps])
+        case "FLOOR_CLIMB", "STAIR_STEPPER":
+            return ([.quads, .glutes, .hamstrings, .calves], [])
+        case "INDOOR_BIKE":
+            return ([.quads], [.hamstrings, .glutes, .calves])
+        case "LADDER", "RUN", "RUN_INDOOR":
+            return ([.quads, .glutes, .hamstrings, .calves], [.core])
+        case "CARDIO", "BIKE_OUTDOOR", "WARM_UP":
+            return ([], [])
+        default:
+            break
+        }
+
+        // 2. Specific exercise-name or localized fallback (for container categories like OLYMPIC_LIFT / TOTAL_BODY / demo fixtures)
+        if upper.contains("BENCH") || upper.contains("CHEST_PRESS") || upper.contains("卧推") {
+            return ([.chest], [.shoulders, .triceps])
+        } else if upper.contains("PUSH_UP") || upper.contains("俯卧撑") {
+            return ([.chest], [.core, .shoulders, .triceps])
+        } else if upper.contains("FLY") || upper.contains("PEC_DECK") || upper.contains("夹胸") {
+            return ([.chest], [.shoulders])
+        } else if upper.contains("DIP") || upper.contains("双杠臂屈伸") {
+            return ([.triceps, .chest], [.shoulders])
+        } else if upper.contains("LAT_PULLDOWN") || upper.contains("PULL_UP") || upper.contains("CHIN") || upper.contains("引体") || upper.contains("下拉") {
+            return ([.back], [.biceps, .forearms, .shoulders])
+        } else if upper.contains("ROW") || upper.contains("划船") {
+            return ([.back], [.biceps, .lowerBack, .shoulders])
+        } else if upper.contains("SHRUG") || upper.contains("耸肩") {
+            return ([.back], [.shoulders])
+        } else if upper.contains("SHOULDER_PRESS") || upper.contains("OVERHEAD") || upper.contains("肩推") || upper.contains("推举") {
+            return ([.shoulders], [.chest, .triceps, .back])
+        } else if upper.contains("LATERAL") || upper.contains("FRONT_RAISE") || upper.contains("平举") {
+            return ([.shoulders], [.back])
+        } else if upper.contains("DEADLIFT") || upper.contains("硬拉") {
+            return ([.hamstrings, .lowerBack], [.back, .forearms, .quads, .glutes])
+        } else if upper.contains("HYPEREXTENSION") || upper.contains("BACK_EXTENSION") || upper.contains("山羊挺身") {
+            return ([.lowerBack], [.glutes, .hamstrings])
+        } else if upper.contains("LEG_CURL") || upper.contains("CURL_LEG") || upper.contains("腿弯举") {
+            return ([.hamstrings], [])
+        } else if upper.contains("SQUAT") || upper.contains("LEG_PRESS") || upper.contains("LUNGE") || upper.contains("深蹲") || upper.contains("腿举") || upper.contains("弓步") {
+            return ([.quads, .glutes], [.hamstrings])
+        } else if upper.contains("HIP_THRUST") || upper.contains("HIP_RAISE") || upper.contains("GLUTE") || upper.contains("臀桥") || upper.contains("臀推") {
+            return ([.glutes], [.hamstrings])
+        } else if upper.contains("CALF") || upper.contains("提踵") {
+            return ([.calves], [])
+        } else if upper.contains("TRICEP") || upper.contains("三头") || upper.contains("臂屈伸") {
+            return ([.triceps], [])
+        } else if upper.contains("CURL") || upper.contains("BICEP") || upper.contains("弯举") {
+            return ([.biceps], [.forearms])
+        } else if upper.contains("FOREARM") || upper.contains("WRIST") || upper.contains("CARRY") || upper.contains("前臂") {
+            return ([.forearms], [])
+        } else if upper.contains("PLANK") || upper.contains("平板") {
+            return ([.core], [.shoulders])
+        } else if upper.contains("SIT_UP") || upper.contains("仰卧起坐") {
+            return ([.core], [.glutes])
+        } else if upper.contains("LEG_RAISE") || upper.contains("抬腿") {
+            return ([.core, .glutes], [.quads])
+        } else if upper.contains("CRUNCH") || upper.contains("ABS") || upper.contains("CORE") || upper.contains("卷腹") || upper.contains("腹肌") {
+            return ([.core], [])
+        } else if upper.contains("CLEAN") || upper.contains("SNATCH") || upper.contains("THRUSTER") || upper.contains("BURPEE") {
+            return ([.quads, .glutes, .shoulders], [.hamstrings, .lowerBack, .core])
+        }
+
+        return ([], [])
+    }
+
     static func computeActivations(from exerciseNamesAndTokens: [(token: String, reps: Int)]) -> [MuscleActivationItem] {
-        var scoreByGroup: [MuscleGroupKind: Double] = [:]
-        var setsByGroup: [MuscleGroupKind: Int] = [:]
+        var primarySetsByGroup: [MuscleGroupKind: Int] = [:]
+        var secondarySetsByGroup: [MuscleGroupKind: Int] = [:]
+        var totalSetsByGroup: [MuscleGroupKind: Int] = [:]
         var repsByGroup: [MuscleGroupKind: Int] = [:]
 
-        func hit(_ group: MuscleGroupKind, weight: Double, reps: Int) {
-            scoreByGroup[group, default: 0] += weight
-            setsByGroup[group, default: 0] += 1
-            repsByGroup[group, default: 0] += max(1, reps)
-        }
-
         for entry in exerciseNamesAndTokens {
-            let t = entry.token.uppercased()
+            let (primaries, secondaries) = garminMuscles(for: entry.token)
+            if primaries.isEmpty && secondaries.isEmpty { continue }
+
             let r = max(1, entry.reps)
-            if t.contains("BENCH") || t.contains("PUSH_UP") || t.contains("FLY") || t.contains("卧推") || t.contains("俯卧撑") || t.contains("夹胸") {
-                hit(.chest, weight: 1.0, reps: r)
-                hit(.triceps, weight: 0.55, reps: r)
-                hit(.shoulders, weight: 0.45, reps: r)
-            } else if t.contains("PULL") || t.contains("CHIN") || t.contains("ROW") || t.contains("LAT") || t.contains("引体") || t.contains("下拉") || t.contains("划船") {
-                hit(.back, weight: 1.0, reps: r)
-                hit(.biceps, weight: 0.55, reps: r)
-                hit(.shoulders, weight: 0.35, reps: r)
-            } else if t.contains("SHOULDER") || t.contains("OVERHEAD") || t.contains("LATERAL") || t.contains("肩推") || t.contains("推举") || t.contains("平举") {
-                hit(.shoulders, weight: 1.0, reps: r)
-                hit(.triceps, weight: 0.50, reps: r)
-            } else if t.contains("SQUAT") || t.contains("LEG_PRESS") || t.contains("LUNGE") || t.contains("深蹲") || t.contains("腿举") || t.contains("弓步") {
-                hit(.quads, weight: 1.0, reps: r)
-                hit(.glutes, weight: 0.75, reps: r)
-                hit(.hamstrings, weight: 0.45, reps: r)
-                hit(.core, weight: 0.30, reps: r)
-            } else if t.contains("DEADLIFT") || t.contains("HIP") || t.contains("CURL_LEG") || t.contains("硬拉") {
-                hit(.hamstrings, weight: 1.0, reps: r)
-                hit(.glutes, weight: 0.90, reps: r)
-                hit(.back, weight: 0.65, reps: r)
-                hit(.core, weight: 0.45, reps: r)
-            } else if t.contains("CALF") || t.contains("提踵") {
-                hit(.calves, weight: 1.0, reps: r)
-            } else if t.contains("TRICEP") || t.contains("DIP") || t.contains("三头") || t.contains("臂屈伸") {
-                hit(.triceps, weight: 1.0, reps: r)
-                hit(.chest, weight: 0.40, reps: r)
-            } else if t.contains("CURL") || t.contains("BICEP") || t.contains("弯举") {
-                hit(.biceps, weight: 1.0, reps: r)
-            } else if t.contains("PLANK") || t.contains("CRUNCH") || t.contains("CORE") || t.contains("ABS") || t.contains("平板") || t.contains("卷腹") {
-                hit(.core, weight: 1.0, reps: r)
-            } else {
-                hit(.core, weight: 0.60, reps: r)
-                hit(.shoulders, weight: 0.50, reps: r)
+            var seenPrimary = Set<MuscleGroupKind>()
+            for grp in primaries where seenPrimary.insert(grp).inserted {
+                primarySetsByGroup[grp, default: 0] += 1
+                totalSetsByGroup[grp, default: 0] += 1
+                repsByGroup[grp, default: 0] += r
+            }
+            var seenSecondary = Set<MuscleGroupKind>()
+            for grp in secondaries where !seenPrimary.contains(grp) && seenSecondary.insert(grp).inserted {
+                secondarySetsByGroup[grp, default: 0] += 1
+                totalSetsByGroup[grp, default: 0] += 1
+                repsByGroup[grp, default: 0] += r
             }
         }
 
-        let peak = max(1.0, scoreByGroup.values.max() ?? 1.0)
-        return scoreByGroup.keys
+        let maxPrimarySets = Double(max(1, primarySetsByGroup.values.max() ?? 1))
+        let maxSecondarySets = Double(max(1, secondarySetsByGroup.values.max() ?? 1))
+        let orderIndex: [MuscleGroupKind: Int] = Dictionary(
+            uniqueKeysWithValues: MuscleGroupKind.allCases.enumerated().map { ($1, $0) }
+        )
+
+        return totalSetsByGroup.keys
             .compactMap { grp -> MuscleActivationItem? in
-                guard let raw = scoreByGroup[grp], raw > 0 else { return nil }
-                let norm = min(1.0, max(0.22, raw / peak))
+                guard let totalSets = totalSetsByGroup[grp], totalSets > 0 else { return nil }
+                let pSets = primarySetsByGroup[grp] ?? 0
+                let sSets = secondarySetsByGroup[grp] ?? 0
+                let isPrimary = pSets > 0
+                let intensity: Double = if isPrimary {
+                    min(1.0, 0.72 + 0.28 * (Double(pSets) / maxPrimarySets))
+                } else {
+                    min(0.54, 0.34 + 0.20 * (Double(sSets) / maxSecondarySets))
+                }
                 return MuscleActivationItem(
                     group: grp,
-                    intensity: norm,
-                    setsCount: setsByGroup[grp] ?? 1,
+                    intensity: intensity,
+                    setsCount: totalSets,
                     repsCount: repsByGroup[grp] ?? 0,
-                    isPrimary: norm >= 0.62
+                    isPrimary: isPrimary
                 )
             }
-            .sorted { $0.intensity > $1.intensity }
+            .sorted { lhs, rhs in
+                if lhs.isPrimary != rhs.isPrimary { return lhs.isPrimary }
+                if lhs.setsCount != rhs.setsCount { return lhs.setsCount > rhs.setsCount }
+                if lhs.repsCount != rhs.repsCount { return lhs.repsCount > rhs.repsCount }
+                return (orderIndex[lhs.group] ?? 99) < (orderIndex[rhs.group] ?? 99)
+            }
     }
 }
 

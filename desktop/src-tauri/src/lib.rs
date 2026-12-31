@@ -3,6 +3,7 @@ pub mod ble_hr;
 pub mod demo;
 pub mod garmin;
 pub mod models;
+pub mod updater;
 pub mod widgets;
 
 use crate::demo::{compute_muscle_activations, make_demo_snapshot, synthesize_demo_trend};
@@ -38,6 +39,7 @@ pub struct AppState {
     pub last_sync_epoch_ms: Arc<AtomicI64>,
     pub window_visible: Arc<AtomicBool>,
     pub keep_in_menu_bar: Arc<AtomicBool>,
+    pub pending_update: Arc<Mutex<Option<tauri_plugin_updater::Update>>>,
 }
 
 impl AppState {
@@ -1100,6 +1102,32 @@ async fn run_agent_analysis(
 }
 
 #[tauri::command]
+fn get_app_meta() -> updater::AppMetaInfo {
+    updater::build_app_meta()
+}
+
+#[tauri::command]
+async fn check_app_update(
+    app: AppHandle,
+    state: State<'_, Arc<AppState>>,
+) -> Result<updater::UpdateCheckResult, String> {
+    Ok(updater::check_for_updates(&app, &state.client, &state.pending_update).await)
+}
+
+#[tauri::command]
+async fn install_app_update(
+    app: AppHandle,
+    state: State<'_, Arc<AppState>>,
+) -> Result<(), String> {
+    updater::download_and_install_update(&app, &state.pending_update).await
+}
+
+#[tauri::command]
+fn open_external_url(url: String) -> Result<(), String> {
+    updater::open_external_url_native(&url)
+}
+
+#[tauri::command]
 fn get_capture_config() -> Option<String> {
     std::env::var("CARBONTRACK_CAPTURE_DIR")
         .ok()
@@ -1194,12 +1222,21 @@ pub fn run() {
 
     let app = tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_process::init())
+        .plugin(tauri_plugin_updater::Builder::new().build())
         .menu(|handle| {
             let menu = Menu::default(handle)?;
             #[cfg(target_os = "macos")]
             {
                 if let Ok(items) = menu.items() {
                     if let Some(MenuItemKind::Submenu(app_submenu)) = items.first() {
+                        let check_updates = MenuItem::with_id(
+                            handle,
+                            "check_updates",
+                            "检查更新…",
+                            true,
+                            None::<&str>,
+                        )?;
                         let prefs = MenuItem::with_id(
                             handle,
                             "preferences",
@@ -1208,8 +1245,9 @@ pub fn run() {
                             Some("CmdOrCtrl+,"),
                         )?;
                         let sep = PredefinedMenuItem::separator(handle)?;
-                        let _ = app_submenu.insert(&prefs, 2);
-                        let _ = app_submenu.insert(&sep, 3);
+                        let _ = app_submenu.insert(&check_updates, 1);
+                        let _ = app_submenu.insert(&prefs, 3);
+                        let _ = app_submenu.insert(&sep, 4);
                     }
                 }
             }
@@ -1217,6 +1255,10 @@ pub fn run() {
         })
         .on_menu_event(|app, event| {
             match event.id().as_ref() {
+                "check_updates" => {
+                    widgets::reveal_main_window_and_navigate(app, None);
+                    let _ = app.emit("open-about-update", ());
+                }
                 "preferences" | "tray_preferences" => {
                     widgets::reveal_main_window_and_navigate(app, None);
                     let _ = app.emit("open-preferences", ());
@@ -1305,10 +1347,20 @@ pub fn run() {
             let saved_session: Option<GarminSession> = fs::read(data_dir.join("garmin_session.json"))
                 .ok()
                 .and_then(|b| serde_json::from_slice(&b).ok());
-            let saved_snapshot: TelemetrySnapshot = fs::read(data_dir.join("telemetry_snapshot.json"))
+            let mut saved_snapshot: TelemetrySnapshot = fs::read(data_dir.join("telemetry_snapshot.json"))
                 .ok()
                 .and_then(|b| serde_json::from_slice(&b).ok())
                 .unwrap_or_else(make_demo_snapshot);
+            for act in saved_snapshot.activities.iter_mut() {
+                if act.category == "strength" && !act.strength_sets.is_empty() {
+                    let pairs: Vec<(String, i32)> = act
+                        .strength_sets
+                        .iter()
+                        .map(|s| (format!("{} {}", s.raw_category, s.exercise_name), s.reps_count))
+                        .collect();
+                    act.muscle_activations = compute_muscle_activations(&pairs);
+                }
+            }
             let saved_history: PersistedHistoryCache = fs::read(data_dir.join("telemetry_history_cache.json"))
                 .ok()
                 .and_then(|b| serde_json::from_slice(&b).ok())
@@ -1347,6 +1399,7 @@ pub fn run() {
                 last_sync_epoch_ms: Arc::new(AtomicI64::new(initial_sync_ms)),
                 window_visible: Arc::new(AtomicBool::new(true)),
                 keep_in_menu_bar: Arc::new(AtomicBool::new(saved_keep_in_menu_bar)),
+                pending_update: Arc::new(Mutex::new(None)),
             });
             let _ = state.app_handle.set(app.handle().clone());
             app.manage(state.clone());
@@ -1456,6 +1509,10 @@ pub fn run() {
             update_strength_set,
             rename_activity,
             save_binary_or_text_file,
+            get_app_meta,
+            check_app_update,
+            install_app_update,
+            open_external_url,
             get_capture_config,
             get_capture_lang,
             set_widget_language,

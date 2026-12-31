@@ -43,5 +43,13 @@
       "minimumSystemVersion": "13.3",
       "signingIdentity": "-"
     }
+  },
+  "plugins": {
+    "updater": {
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDNBNkQ2QTYxN0FBMzNENEIKUldSTFBhTjZZV3B0T3Fpb0NUbERmYk5EZjgyVkJwaXBZVjFHblFRUXFpZEFsZGkyc1o2YjErVlMK",
+      "endpoints": [
+        "https://github.com/Beace/CarbonTrack/releases/latest/download/latest.json"
+      ]
+    }
   }
 }

@@ -275,8 +275,12 @@ struct AnatomicalMuscleFigureView: View {
     var showCalibrationGrid: Bool = false
     var onTapMuscle: ((MuscleGroupKind) -> Void)? = nil
 
+    private func activation(for group: MuscleGroupKind) -> MuscleActivationItem? {
+        activations.first(where: { $0.group == group })
+    }
+
     private func activationIntensity(for group: MuscleGroupKind) -> Double {
-        activations.first(where: { $0.group == group })?.intensity ?? 0
+        activation(for: group)?.intensity ?? 0
     }
 
     var body: some View {
@@ -358,24 +362,27 @@ struct AnatomicalMuscleFigureView: View {
                 (.shoulders, 27, 54, 18),
                 (.chest, 11, 57, 20),
                 (.biceps, 29, 77, 16),
+                (.forearms, 32, 106, 14),
                 (.core, 8, 88, 22),
                 (.quads, 14, 140, 26),
                 (.calves, 13, 196, 18),
             ]
             : [
                 (.shoulders, 27, 54, 18),
-                (.back, 12, 68, 28),
+                (.back, 12, 65, 26),
+                (.lowerBack, 6, 92, 16),
                 (.triceps, 29, 77, 16),
+                (.forearms, 32, 106, 14),
                 (.glutes, 12, 118, 20),
                 (.hamstrings, 13, 150, 23),
                 (.calves, 13, 194, 19),
             ]
 
         for (grp, gx, gy, gr) in activeZones {
-            let val = activationIntensity(for: grp)
-            guard val >= 0.25 else { continue }
+            guard let act = activation(for: grp), act.intensity > 0 else { continue }
             if let focusedGroup, focusedGroup != grp { continue }
-            let glowColor = val >= 0.62 ? palette.primaryCore : palette.secondaryCore
+            let glowColor = act.isPrimary ? palette.primaryCore : palette.secondaryCore
+            let val = act.intensity
             let radius = gr * s
             for sign: CGFloat in [-1.0, 1.0] {
                 let center = p(gx, gy, sign: sign)
@@ -434,14 +441,13 @@ struct AnatomicalMuscleFigureView: View {
         // Layer 2: Multi-Head Sculpted Muscle Bellies (Symmetric Left & Right)
         let specs = isFront ? Self.anteriorMuscles : Self.posteriorMuscles
         for spec in specs {
-            let rawVal: Double = if let grp = spec.group {
-                activationIntensity(for: grp)
+            let matchedActivation: MuscleActivationItem? = if let grp = spec.group {
+                activation(for: grp)
             } else if let proxy = spec.synergistGroup {
-                activationIntensity(for: proxy) * 0.42
+                activation(for: proxy)
             } else {
-                0
+                nil
             }
-            let effectiveVal = rawVal * spec.intensityScale
             let isDimmedByFocus: Bool = if let focusedGroup {
                 spec.group != focusedGroup
             } else {
@@ -453,7 +459,7 @@ struct AnatomicalMuscleFigureView: View {
                 let path = Self.buildMirroredPath(spec.segments, start: spec.start, sign: sign, cx: cx, oy: oy, scale: s)
                 let bounds = path.boundingRect
 
-                if effectiveVal >= 0.56 {
+                if let act = matchedActivation, act.isPrimary {
                     let opacity = isDimmedByFocus ? 0.34 : 0.96
                     context.fill(
                         path,
@@ -471,7 +477,7 @@ struct AnatomicalMuscleFigureView: View {
                         with: .color(isFocusedTarget ? .white : palette.primaryRim.opacity(isDimmedByFocus ? 0.35 : 0.88)),
                         lineWidth: max(0.65, (isFocusedTarget ? 1.45 : 0.85) * s)
                     )
-                } else if effectiveVal > 0.08 {
+                } else if matchedActivation != nil {
                     let opacity = isDimmedByFocus ? 0.28 : 0.86
                     context.fill(
                         path,
@@ -686,10 +692,9 @@ struct AnatomicalMuscleFigureView: View {
                 .cubic(25.0, 63.5, c1x: 25.6, c1y: 85.0, c2x: 24.4, c2y: 73.5),
             ]
         ),
-        // 5. Forearm Flexors & Brachioradialis (Synergist of Biceps)
+        // 5. Forearm Flexors & Brachioradialis (`前臂肌群`)
         MuscleSubSpec(
-            group: nil,
-            synergistGroup: .biceps,
+            group: .forearms,
             start: CGPoint(x: 28.4, y: 93.6),
             segments: [
                 .cubic(35.4, 119.2, c1x: 34.8, c1y: 96.2, c2x: 36.4, c2y: 107.8),
@@ -854,9 +859,9 @@ struct AnatomicalMuscleFigureView: View {
                 .cubic(10.2, 68.2, c1x: 8.6, c1y: 85.0, c2x: 8.8, c2y: 75.5),
             ]
         ),
-        // 5. Erector Spinae & Lumbar Columns (`竖脊肌`)
+        // 5. Erector Spinae & Lumbar Columns (`下背竖脊肌`)
         MuscleSubSpec(
-            group: .back,
+            group: .lowerBack,
             intensityScale: 0.84,
             start: CGPoint(x: 1.5, y: 79.5),
             segments: [
@@ -885,10 +890,9 @@ struct AnatomicalMuscleFigureView: View {
                 .cubic(24.4, 64.5, c1x: 25.4, c1y: 84.0, c2x: 24.2, c2y: 73.5),
             ]
         ),
-        // 7. Posterior Forearm Extensors (Synergist of Triceps/Back)
+        // 7. Posterior Forearm Extensors (`前臂伸肌`)
         MuscleSubSpec(
-            group: nil,
-            synergistGroup: .triceps,
+            group: .forearms,
             start: CGPoint(x: 28.4, y: 93.6),
             segments: [
                 .cubic(35.4, 119.2, c1x: 34.8, c1y: 96.2, c2x: 36.4, c2y: 107.8),

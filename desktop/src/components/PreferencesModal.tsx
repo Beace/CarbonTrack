@@ -6,9 +6,12 @@ import {
   Check,
   ChevronDown,
   ChevronRight,
+  Download,
+  ExternalLink,
   Eye,
   EyeOff,
   FolderOpen,
+  Info,
   Keyboard,
   Loader2,
   LogOut,
@@ -26,6 +29,7 @@ import {
   AgentConfig,
   AgentStorageStatus,
   AiProviderKind,
+  AppMetaInfo,
   AppearanceMode,
   BleHrStatus,
   DesignPreferences,
@@ -33,6 +37,8 @@ import {
   LanguageMode,
   ResolvedLanguage,
   TelemetrySnapshot,
+  UpdateCheckResult,
+  UpdateProgressEvent,
 } from "../types";
 import { localizeText, tr } from "../i18n";
 import {
@@ -43,6 +49,7 @@ import {
   getBleAutoStart,
   getKeepInMenuBar,
   openAgentStorageFolder,
+  openExternalUrl,
   openGarminSsoWindow,
   refreshWidgetsNow,
   saveAgentConfig,
@@ -69,7 +76,8 @@ export type PreferencesSectionId =
   | "shortcuts"
   | "account"
   | "ble"
-  | "ai";
+  | "ai"
+  | "about";
 
 const MODAL_SPRING = { type: "spring" as const, visualDuration: 0.24, bounce: 0.08 };
 
@@ -187,6 +195,13 @@ export function PreferencesModal({
   onToggleBleHr,
   onNotify,
   onSnapshotUpdated,
+  appMeta,
+  updateResult,
+  checkingUpdate = false,
+  installingUpdate = false,
+  updateProgress,
+  onCheckUpdate,
+  onInstallUpdate,
   onClose,
 }: {
   snapshot: TelemetrySnapshot;
@@ -216,6 +231,13 @@ export function PreferencesModal({
   onToggleBleHr?: () => void;
   onNotify?: (msg: string) => void;
   onSnapshotUpdated: (snap: TelemetrySnapshot) => void;
+  appMeta?: AppMetaInfo | null;
+  updateResult?: UpdateCheckResult | null;
+  checkingUpdate?: boolean;
+  installingUpdate?: boolean;
+  updateProgress?: UpdateProgressEvent | null;
+  onCheckUpdate?: () => void;
+  onInstallUpdate?: () => void;
   onClose: () => void;
 }) {
   const isMac = isMacPlatform();
@@ -332,7 +354,7 @@ export function PreferencesModal({
             id: "general" as const,
             label: tr(resolvedLang, "通用", "General"),
             icon: Settings,
-            keywords: "general language sync menu bar version 通用 语言 同步 菜单栏 版本 启动",
+            keywords: "general language sync menu bar 通用 语言 同步 菜单栏 启动",
           },
           {
             id: "appearance" as const,
@@ -373,6 +395,17 @@ export function PreferencesModal({
             label: tr(resolvedLang, "模型与存储", "Models & Storage"),
             icon: Bot,
             keywords: "ai coach model deepseek openai claude gemini ollama api key icloud storage 模型 存储 密钥",
+          },
+        ],
+      },
+      {
+        label: tr(resolvedLang, "系统", "SYSTEM"),
+        items: [
+          {
+            id: "about" as const,
+            label: tr(resolvedLang, "关于", "About"),
+            icon: Info,
+            keywords: "about version update release changelog github issues check updates 关于 版本 更新 检查更新 仓库 反馈",
           },
         ],
       },
@@ -638,7 +671,16 @@ export function PreferencesModal({
                         className="w-3.5 h-3.5 shrink-0"
                         style={{ color: active ? "var(--text-main)" : "var(--text-muted)" }}
                       />
-                      <span className="truncate">{item.label}</span>
+                      <span className="truncate flex-1">{item.label}</span>
+                      {item.id === "about" && updateResult?.status === "available" && (
+                        <span
+                          className="w-1.5 h-1.5 rounded-full shrink-0"
+                          style={{
+                            background: "var(--primary)",
+                            boxShadow: "0 0 6px rgba(255, 85, 65, 0.55)",
+                          }}
+                        />
+                      )}
                     </button>
                   );
                 })}
@@ -888,24 +930,6 @@ export function PreferencesModal({
                         ariaLabel={tr(resolvedLang, "常驻顶部菜单栏", "Keep in menu bar")}
                       />
                     </div>
-                  </div>
-                </div>
-
-                {/* Version */}
-                <div className="space-y-2.5">
-                  <div className="text-[12.5px] font-medium" style={{ color: "var(--text-main)" }}>
-                    {tr(resolvedLang, "版本", "Version")}
-                  </div>
-                  <div
-                    className="rounded-xl border px-4 py-3 flex items-center justify-between"
-                    style={{ background: "var(--surface)", borderColor: "var(--outline)" }}
-                  >
-                    <span className="text-[13px] font-medium">
-                      {tr(resolvedLang, "应用版本", "App version")}
-                    </span>
-                    <span className="mono text-[12.5px]" style={{ color: "var(--text-sub)" }}>
-                      1.1.2
-                    </span>
                   </div>
                 </div>
               </>
@@ -1906,6 +1930,336 @@ export function PreferencesModal({
                 </div>
               </>
             )}
+
+            {/* ==================== SECTION 7: ABOUT & SOFTWARE UPDATES ==================== */}
+            {section === "about" && (() => {
+              const currentVer = appMeta?.version || updateResult?.currentVersion || "1.1.2";
+              const platformLabel = appMeta?.platformLabel || "macOS · Apple Silicon";
+              const repoUrl = appMeta?.repoUrl || "https://github.com/Beace/CarbonTrack";
+              const releasesUrl = appMeta?.releasesUrl || "https://github.com/Beace/CarbonTrack/releases";
+              const issuesUrl = appMeta?.issuesUrl || "https://github.com/Beace/CarbonTrack/issues";
+              const hasNewVersion = updateResult?.status === "available" && Boolean(updateResult.latestVersion);
+              const isUpToDate = updateResult?.status === "up_to_date";
+              const hasError = updateResult?.status === "error";
+              const progressPct =
+                updateProgress?.percent != null ? Math.round(updateProgress.percent) : null;
+              const formatMb = (bytes: number) => `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+
+              return (
+                <>
+                  <div>
+                    <h2 className="text-[20px] font-semibold tracking-tight">
+                      {tr(resolvedLang, "关于", "About")}
+                    </h2>
+                    <p className="text-[12.5px] mt-1" style={{ color: "var(--text-sub)" }}>
+                      {tr(
+                        resolvedLang,
+                        "查看当前版本信息、自动更新设置与项目链接。",
+                        "View app version, automatic update preferences, and project links."
+                      )}
+                    </p>
+                  </div>
+
+                  {/* Brand & Version Identity Card */}
+                  <div
+                    className="rounded-xl border px-4 py-4 flex items-center justify-between gap-4"
+                    style={{ background: "var(--surface)", borderColor: "var(--outline)" }}
+                  >
+                    <div className="flex items-center gap-3.5 min-w-0">
+                      <img
+                        src="/logo.png"
+                        alt="CarbonTrack"
+                        className="w-11 h-11 rounded-xl object-cover border border-white/15 shrink-0"
+                        style={{ boxShadow: "0 0 14px rgba(255, 68, 46, 0.22)" }}
+                      />
+                      <div className="min-w-0">
+                        <div className="flex items-center gap-2.5">
+                          <span className="brand-wordmark text-[18px] leading-none">CarbonTrack</span>
+                          <span
+                            className="px-2 py-0.5 rounded-full text-[11px] mono font-medium border"
+                            style={{
+                              background: "var(--surface-hi)",
+                              borderColor: "var(--outline)",
+                              color: "var(--text-main)",
+                            }}
+                          >
+                            v{currentVer}
+                          </span>
+                        </div>
+                        <div className="text-[11.5px] mono mt-1.5" style={{ color: "var(--text-sub)" }}>
+                          {platformLabel} · Tauri v2
+                        </div>
+                      </div>
+                    </div>
+
+                    {hasNewVersion && (
+                      <span
+                        className="px-2.5 py-1 rounded-full text-[11px] mono font-semibold shrink-0 border"
+                        style={{
+                          background: "rgba(255, 85, 65, 0.12)",
+                          borderColor: "rgba(255, 85, 65, 0.36)",
+                          color: "var(--primary)",
+                        }}
+                      >
+                        v{updateResult.latestVersion} {tr(resolvedLang, "可用", "available")}
+                      </span>
+                    )}
+                  </div>
+
+                  {/* Software Updates Group */}
+                  <div className="space-y-2.5">
+                    <div className="text-[12.5px] font-medium" style={{ color: "var(--text-main)" }}>
+                      {tr(resolvedLang, "软件更新", "Software Updates")}
+                    </div>
+                    <div
+                      className="rounded-xl border divide-y overflow-hidden"
+                      style={{ background: "var(--surface)", borderColor: "var(--outline)" }}
+                    >
+                      {/* Row 1: Automatic check toggle */}
+                      <div
+                        className="px-4 py-3.5 flex items-center justify-between gap-4"
+                        style={{ borderColor: "var(--outline-soft)" }}
+                      >
+                        <div className="min-w-0">
+                          <div className="text-[13px] font-medium">
+                            {tr(resolvedLang, "自动检查更新", "Automatic check for updates")}
+                          </div>
+                          <div className="text-[11.5px] mt-0.5" style={{ color: "var(--text-sub)" }}>
+                            {tr(
+                              resolvedLang,
+                              "启动应用时静默检查新版本，发现更新后在侧栏轻提示。",
+                              "Silently check for new releases on launch with a quiet sidebar indicator."
+                            )}
+                          </div>
+                        </div>
+                        <MinimalSwitch
+                          checked={appPrefs.autoCheckUpdates}
+                          onChange={(v) => onChangeAppPrefs({ ...appPrefs, autoCheckUpdates: v })}
+                          ariaLabel={tr(resolvedLang, "自动检查更新", "Automatic check for updates")}
+                        />
+                      </div>
+
+                      {/* Row 2: Manual check & install action */}
+                      <div
+                        className="px-4 py-3.5 space-y-3"
+                        style={{ borderColor: "var(--outline-soft)" }}
+                      >
+                        <div className="flex items-center justify-between gap-4">
+                          <div className="min-w-0">
+                            <div className="text-[13px] font-medium flex items-center gap-2">
+                              {checkingUpdate ? (
+                                <>
+                                  <Loader2 className="w-3.5 h-3.5 animate-spin" style={{ color: "var(--text-sub)" }} />
+                                  <span>{tr(resolvedLang, "正在检查更新…", "Checking for updates…")}</span>
+                                </>
+                              ) : installingUpdate ? (
+                                <>
+                                  <Loader2 className="w-3.5 h-3.5 animate-spin" style={{ color: "var(--primary)" }} />
+                                  <span>
+                                    {updateProgress?.phase === "installing"
+                                      ? tr(resolvedLang, "正在验签并安装更新…", "Verifying & installing update…")
+                                      : updateProgress?.phase === "restarting"
+                                      ? tr(resolvedLang, "更新完成，正在重启…", "Update installed, restarting…")
+                                      : tr(resolvedLang, "正在下载更新包…", "Downloading update…")}
+                                  </span>
+                                </>
+                              ) : hasNewVersion ? (
+                                <>
+                                  <span
+                                    className="w-2 h-2 rounded-full shrink-0"
+                                    style={{ background: "var(--primary)" }}
+                                  />
+                                  <span>
+                                    {tr(
+                                      resolvedLang,
+                                      `发现新版本 v${updateResult.latestVersion}`,
+                                      `Version v${updateResult.latestVersion} is available`
+                                    )}
+                                  </span>
+                                </>
+                              ) : isUpToDate ? (
+                                <>
+                                  <Check className="w-3.5 h-3.5 shrink-0" style={{ color: "var(--secondary)" }} />
+                                  <span>{tr(resolvedLang, "当前已是最新版本", "You are up to date")}</span>
+                                </>
+                              ) : hasError ? (
+                                <span style={{ color: "var(--primary)" }}>
+                                  {tr(resolvedLang, "检查更新失败", "Update check failed")}
+                                </span>
+                              ) : (
+                                <span>{tr(resolvedLang, "检查新版本", "Check for updates")}</span>
+                              )}
+                            </div>
+                            <div className="text-[11.5px] mt-0.5 truncate" style={{ color: "var(--text-sub)" }}>
+                              {hasError && updateResult?.error
+                                ? updateResult.error
+                                : hasNewVersion
+                                ? updateResult.canAutoInstall
+                                  ? tr(
+                                      resolvedLang,
+                                      "支持应用内验签下载并自动重启更新。",
+                                      "Verified in-app update ready to download and restart."
+                                    )
+                                  : tr(
+                                      resolvedLang,
+                                      "请前往 GitHub Release 下载最新安装包。",
+                                      "Download the latest installer from GitHub Releases."
+                                    )
+                                : updateResult?.checkedAtIso
+                                ? tr(
+                                    resolvedLang,
+                                    `上次检查：${new Date(updateResult.checkedAtIso).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}`,
+                                    `Last checked at ${new Date(updateResult.checkedAtIso).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}`
+                                  )
+                                : tr(
+                                    resolvedLang,
+                                    "通过 GitHub Releases 官方签发通道获取更新。",
+                                    "Updates are delivered via signed GitHub Releases."
+                                  )}
+                            </div>
+                          </div>
+
+                          <div className="flex items-center gap-2 shrink-0">
+                            {hasNewVersion && !installingUpdate && (
+                              <>
+                                {updateResult.canAutoInstall && onInstallUpdate ? (
+                                  <button
+                                    type="button"
+                                    onClick={onInstallUpdate}
+                                    className="px-3.5 py-1.5 rounded-lg text-[12px] font-semibold flex items-center gap-1.5 cursor-pointer carbon-press"
+                                    style={{ background: "var(--primary)", color: "var(--on-primary)" }}
+                                  >
+                                    <Download className="w-3.5 h-3.5" />
+                                    <span>{tr(resolvedLang, "下载并重启", "Update & Restart")}</span>
+                                  </button>
+                                ) : (
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      void openExternalUrl(
+                                        updateResult.downloadUrl || updateResult.releaseUrl || releasesUrl
+                                      )
+                                    }
+                                    className="px-3.5 py-1.5 rounded-lg text-[12px] font-semibold flex items-center gap-1.5 cursor-pointer carbon-press"
+                                    style={{ background: "var(--primary)", color: "var(--on-primary)" }}
+                                  >
+                                    <Download className="w-3.5 h-3.5" />
+                                    <span>{tr(resolvedLang, "前往下载", "Download")}</span>
+                                  </button>
+                                )}
+                              </>
+                            )}
+                            <button
+                              type="button"
+                              disabled={checkingUpdate || installingUpdate}
+                              onClick={() => onCheckUpdate?.()}
+                              className="px-3 py-1.5 rounded-lg border text-[12px] font-medium flex items-center gap-1.5 cursor-pointer carbon-press disabled:opacity-50"
+                              style={{
+                                background: "var(--surface-hi)",
+                                borderColor: "var(--outline)",
+                                color: "var(--text-main)",
+                              }}
+                            >
+                              <RefreshCw className={`w-3.5 h-3.5 ${checkingUpdate ? "animate-spin" : ""}`} />
+                              <span>{tr(resolvedLang, "检查更新", "Check Now")}</span>
+                            </button>
+                          </div>
+                        </div>
+
+                        {/* Live Download Progress Bar */}
+                        {installingUpdate && updateProgress && (
+                          <div className="space-y-1.5 pt-1">
+                            <div
+                              className="h-1.5 w-full rounded-full overflow-hidden"
+                              style={{ background: "var(--surface-highest)" }}
+                            >
+                              <div
+                                className="h-full rounded-full transition-all duration-150"
+                                style={{
+                                  width: `${progressPct ?? 12}%`,
+                                  background: "var(--primary)",
+                                }}
+                              />
+                            </div>
+                            <div className="flex items-center justify-between text-[11px] mono" style={{ color: "var(--text-sub)" }}>
+                              <span>
+                                {updateProgress.totalBytes
+                                  ? `${formatMb(updateProgress.downloadedBytes)} / ${formatMb(updateProgress.totalBytes)}`
+                                  : updateProgress.downloadedBytes > 0
+                                  ? formatMb(updateProgress.downloadedBytes)
+                                  : tr(resolvedLang, "准备中…", "Preparing…")}
+                              </span>
+                              <span>{progressPct != null ? `${progressPct}%` : ""}</span>
+                            </div>
+                          </div>
+                        )}
+
+                        {/* Release Notes Preview (only when new version available) */}
+                        {hasNewVersion && updateResult.releaseNotes && (
+                          <div
+                            className="rounded-lg border p-3 text-[11.5px] leading-relaxed max-h-[140px] overflow-y-auto whitespace-pre-wrap"
+                            style={{
+                              background: "var(--bg-subpanel)",
+                              borderColor: "var(--outline-soft)",
+                              color: "var(--text-sub)",
+                            }}
+                          >
+                            {updateResult.releaseNotes}
+                          </div>
+                        )}
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Project & Support Links */}
+                  <div className="space-y-2.5">
+                    <div className="text-[12.5px] font-medium" style={{ color: "var(--text-main)" }}>
+                      {tr(resolvedLang, "项目与反馈", "Resources")}
+                    </div>
+                    <div
+                      className="rounded-xl border divide-y overflow-hidden"
+                      style={{ background: "var(--surface)", borderColor: "var(--outline)" }}
+                    >
+                      {[
+                        {
+                          title: tr(resolvedLang, "GitHub 仓库", "GitHub Repository"),
+                          subtitle: "Beace/CarbonTrack",
+                          url: repoUrl,
+                        },
+                        {
+                          title: tr(resolvedLang, "版本发布记录", "Releases & Changelog"),
+                          subtitle: tr(resolvedLang, "查看完整更新日志与各平台安装包", "View full release history and installers"),
+                          url: releasesUrl,
+                        },
+                        {
+                          title: tr(resolvedLang, "问题反馈", "Report an Issue"),
+                          subtitle: tr(resolvedLang, "提交 Bug 或功能建议", "Submit bug reports or feature requests"),
+                          url: issuesUrl,
+                        },
+                      ].map((link) => (
+                        <button
+                          key={link.url}
+                          type="button"
+                          onClick={() => void openExternalUrl(link.url)}
+                          className="w-full px-4 py-3 flex items-center justify-between gap-4 text-left cursor-pointer transition-colors hover:bg-white/[0.03]"
+                          style={{ borderColor: "var(--outline-soft)" }}
+                        >
+                          <div className="min-w-0">
+                            <div className="text-[13px] font-medium" style={{ color: "var(--text-main)" }}>
+                              {link.title}
+                            </div>
+                            <div className="text-[11.5px] mt-0.5 truncate" style={{ color: "var(--text-sub)" }}>
+                              {link.subtitle}
+                            </div>
+                          </div>
+                          <ExternalLink className="w-3.5 h-3.5 shrink-0" style={{ color: "var(--text-muted)" }} />
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                </>
+              );
+            })()}
           </div>
         </div>
       </motion.div>

@@ -110,6 +110,7 @@ export function CarbonSidebar({
   onToggleBleHr,
   shortcuts,
   showCmdOverlay = false,
+  updateAvailableVersion = null,
 }: {
   snapshot: TelemetrySnapshot;
   lang: ResolvedLanguage;
@@ -138,6 +139,7 @@ export function CarbonSidebar({
   onToggleBleHr?: () => void;
   shortcuts: ShortcutMap;
   showCmdOverlay?: boolean;
+  updateAvailableVersion?: string | null;
 }) {
   const now = new Date();
   const todayIso = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(
@@ -906,6 +908,15 @@ export function CarbonSidebar({
             })()}
             <span
               className="relative w-7 h-7 rounded-lg flex items-center justify-center shrink-0 border"
+              title={
+                updateAvailableVersion
+                  ? tr(
+                      lang,
+                      `发现新版本 v${updateAvailableVersion} · 打开偏好设置查看`,
+                      `Update available (v${updateAvailableVersion}) · Open Preferences`
+                    )
+                  : undefined
+              }
               style={{
                 background: "var(--surface-hi)",
                 borderColor: "var(--outline)",
@@ -913,6 +924,16 @@ export function CarbonSidebar({
               }}
             >
               <Settings className="w-3.5 h-3.5" />
+              {updateAvailableVersion && (
+                <span
+                  className="absolute -top-0.5 -right-0.5 w-2 h-2 rounded-full ring-2"
+                  style={{
+                    background: "var(--primary)",
+                    boxShadow: "0 0 6px rgba(255, 85, 65, 0.55)",
+                    ["--tw-ring-color" as string]: "var(--surface)",
+                  }}
+                />
+              )}
               {showCmdOverlay && (
                 <span className="cmd-keycap-overlay absolute -top-6 left-1/2 -translate-x-1/2 z-30 px-1.5 py-[1px] rounded-md mono text-[9.5px] font-semibold whitespace-nowrap pointer-events-none">
                   {formatShortcutBadge(shortcuts.openPreferences)}

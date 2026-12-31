@@ -8,12 +8,15 @@ import {
   AgentSession,
   AgentStorageStatus,
   AgentTraceStep,
+  AppMetaInfo,
   BleHrStatus,
   GarminRegion,
   HomeMetricKind,
   MetricTimeRange,
   MetricTrendDataset,
   TelemetrySnapshot,
+  UpdateCheckResult,
+  UpdateProgressEvent,
 } from "./types";
 
 export function isTauriRuntime(): boolean {
@@ -317,5 +320,68 @@ export async function subscribeBleHrUpdates(
 ): Promise<UnlistenFn | null> {
   if (!isTauriRuntime()) return null;
   return await listen<BleHrStatus>("ble-hr-update", (e) => onStatus(e.payload));
+}
+
+// ==================== APP METADATA & AUTO-UPDATER API ====================
+
+export async function getAppMeta(): Promise<AppMetaInfo> {
+  if (!isTauriRuntime()) {
+    return {
+      version: "1.1.2",
+      platform: "macos",
+      arch: "aarch64",
+      platformLabel: "macOS · Apple Silicon",
+      repoUrl: "https://github.com/Beace/CarbonTrack",
+      releasesUrl: "https://github.com/Beace/CarbonTrack/releases",
+      issuesUrl: "https://github.com/Beace/CarbonTrack/issues",
+    };
+  }
+  return await invoke<AppMetaInfo>("get_app_meta");
+}
+
+export async function checkAppUpdate(): Promise<UpdateCheckResult> {
+  if (!isTauriRuntime()) {
+    return {
+      status: "up_to_date",
+      currentVersion: "1.1.2",
+      latestVersion: "1.1.2",
+      releaseNotes: null,
+      releaseDate: null,
+      releaseUrl: "https://github.com/Beace/CarbonTrack/releases",
+      downloadUrl: null,
+      canAutoInstall: false,
+      source: "github_release",
+      checkedAtIso: new Date().toISOString(),
+      error: null,
+    };
+  }
+  return await invoke<UpdateCheckResult>("check_app_update");
+}
+
+export async function installAppUpdate(): Promise<void> {
+  if (!isTauriRuntime()) return;
+  await invoke("install_app_update");
+}
+
+export async function openExternalUrl(url: string): Promise<void> {
+  if (!isTauriRuntime()) {
+    window.open(url, "_blank", "noopener,noreferrer");
+    return;
+  }
+  await invoke("open_external_url", { url });
+}
+
+export async function subscribeUpdateProgress(
+  onProgress: (ev: UpdateProgressEvent) => void
+): Promise<UnlistenFn | null> {
+  if (!isTauriRuntime()) return null;
+  return await listen<UpdateProgressEvent>("app-update-progress", (e) => onProgress(e.payload));
+}
+
+export async function subscribeOpenAboutUpdate(
+  onTrigger: () => void
+): Promise<UnlistenFn | null> {
+  if (!isTauriRuntime()) return null;
+  return await listen("open-about-update", () => onTrigger());
 }
 
