@@ -21,24 +21,6 @@ struct MyDayView: View {
         ScrollViewReader { scrollProxy in
             ScrollView {
                 VStack(alignment: .leading, spacing: CarbonTheme.Spacing.section) {
-                if let feedback = store.actionFeedbackBanner {
-                    HStack(spacing: 8) {
-                        Image(systemName: "checkmark.seal.fill")
-                            .foregroundStyle(CarbonTheme.secondary)
-                        Text(feedback)
-                            .font(CarbonTheme.Typography.labelSm)
-                            .foregroundStyle(CarbonTheme.onSurface)
-                        Spacer()
-                    }
-                    .padding(.horizontal, 14)
-                    .padding(.vertical, 10)
-                    .background(CarbonTheme.surfaceContainerHigh, in: Capsule())
-                    .overlay {
-                        Capsule().strokeBorder(CarbonTheme.secondary.opacity(0.6), lineWidth: 1)
-                    }
-                    .transition(.move(edge: .top).combined(with: .opacity))
-                }
-
                 if let errorMsg = store.lastSyncErrorMessage {
                     syncErrorBanner(errorMsg)
                         .transition(.move(edge: .top).combined(with: .opacity))
@@ -888,7 +870,7 @@ struct MyDayView: View {
     // MARK: - Section 3.5: 血氧呼吸 & 饮水快捷打卡 (`SpO2 / Respiration` + `Hydration +250ml`)
 
     private var spo2AndHydrationGridSection: some View {
-        LazyVGrid(columns: twoColumns, spacing: CarbonTheme.Spacing.md) {
+        HStack(alignment: .top, spacing: CarbonTheme.Spacing.md) {
             Button {
                 onNavigate(.metricHistory(.spo2))
             } label: {
@@ -927,10 +909,11 @@ struct MyDayView: View {
                             .lineLimit(1)
                     }
                 }
-                .frame(minHeight: 154)
+                .frame(maxWidth: .infinity, minHeight: 154, alignment: .topLeading)
                 .carbonCard(padding: 14)
             }
             .buttonStyle(CarbonPressableStyle())
+            .frame(maxWidth: .infinity)
             .carbonStagger(5)
 
             VStack(alignment: .leading, spacing: CarbonTheme.Spacing.sm) {
@@ -994,8 +977,9 @@ struct MyDayView: View {
                     .buttonStyle(CarbonPressableStyle())
                 }
             }
-            .frame(minHeight: 154)
+            .frame(maxWidth: .infinity, minHeight: 154, alignment: .topLeading)
             .carbonCard(padding: 14)
+            .frame(maxWidth: .infinity)
             .carbonStagger(5)
         }
     }

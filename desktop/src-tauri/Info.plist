@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>NSBluetoothAlwaysUsageDescription</key>
+	<string>CarbonTrack uses Bluetooth Low Energy (BLE 0x180D) to receive live 1Hz Heart Rate and RR-Interval broadcasts from your Garmin watch.</string>
+	<key>NSBluetoothPeripheralUsageDescription</key>
+	<string>CarbonTrack connects to Garmin watches broadcasting standard BLE Heart Rate telemetry (0x180D / 0x2A37).</string>
+	<key>CFBundleURLTypes</key>
+	<array>
+		<dict>
+			<key>CFBundleTypeRole</key>
+			<string>Viewer</string>
+			<key>CFBundleURLName</key>
+			<string>com.beace.carbontrack.desktop.url</string>
+			<key>CFBundleURLSchemes</key>
+			<array>
+				<string>carbontrack</string>
+			</array>
+		</dict>
+	</array>
+</dict>
+</plist>

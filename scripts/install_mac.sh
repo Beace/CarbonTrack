@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# CarbonTrack Desktop (Tauri v2) 一键构建并安装到本机 /Applications/CarbonTrack.app
+# CarbonTrack Desktop (Tauri v2 + Native macOS WidgetKit) 一键构建并安装到 /Applications/CarbonTrack.app
 PROJECT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 DESKTOP_DIR="${PROJECT_DIR}/desktop"
 APP_DEST="/Applications/CarbonTrack.app"
@@ -14,14 +14,14 @@ if [[ -d "$HOME/.nvm/versions/node" ]]; then
   fi
 fi
 
-echo "==> [1/4] 检查前端依赖与构建 Web 遥测舱..."
+echo "==> [1/5] 检查前端依赖与构建 Web 遥测舱..."
 cd "${DESKTOP_DIR}"
 if [[ ! -d "node_modules" ]]; then
   npm install --no-audit --no-fund
 fi
 npm run build
 
-echo "==> [2/4] 编译 Tauri v2 原生 macOS Release 应用包..."
+echo "==> [2/5] 编译 Tauri v2 原生 macOS Release 应用包..."
 npx tauri build --bundles app
 
 BUILT_APP="${DESKTOP_DIR}/src-tauri/target/release/bundle/macos/CarbonTrack.app"
@@ -30,7 +30,7 @@ if [[ ! -d "${BUILT_APP}" ]]; then
   exit 1
 fi
 
-echo "==> [3/4] 正在安装到 ${APP_DEST} 并执行本机签名..."
+echo "==> [3/5] 正在安装到 ${APP_DEST}..."
 pkill -x "carbontrack-desktop" 2>/dev/null || true
 pkill -x "CarbonTrack" 2>/dev/null || true
 sleep 0.3
@@ -38,8 +38,16 @@ sleep 0.3
 rm -rf "${APP_DEST}"
 cp -R "${BUILT_APP}" "${APP_DEST}"
 xattr -cr "${APP_DEST}" 2>/dev/null || true
-codesign --force --deep --sign - "${APP_DEST}"
 
-echo "==> [4/4] 正在启动 CarbonTrack 桌面端..."
+echo "==> [4/5] 编译并嵌入 macOS 原生 WidgetKit 小组件扩展与实时刷新桥接..."
+"${DESKTOP_DIR}/macos-widgets/build_widgets.sh" "${APP_DEST}" "-"
+
+# Register embedded app + WidgetKit extension with LaunchServices / PlugInKit
+/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister -f "${APP_DEST}" 2>/dev/null || true
+pluginkit -a "${APP_DEST}/Contents/PlugIns/CarbonTrackWidgets.appex" 2>/dev/null || true
+pluginkit -e use -i com.beace.carbontrack.desktop.widgets 2>/dev/null || true
+
+echo "==> [5/5] 正在启动 CarbonTrack 桌面端（菜单栏常驻 + 桌面小组件已就绪）..."
 open -a "${APP_DEST}"
-echo "🎉 CarbonTrack 桌面端已成功安装到 ${APP_DEST} 并启动！"
+echo "🎉 CarbonTrack 桌面端与 macOS 原生小组件已成功安装到 ${APP_DEST}！"
+echo "💡 提示：右键 Mac 桌面 → 「编辑小组件」搜索 CarbonTrack 即可添加到桌面或通知中心。"

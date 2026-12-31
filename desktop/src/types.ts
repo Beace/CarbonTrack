@@ -576,3 +576,16 @@ export interface AgentConnectionTestResult {
   latencyMs: number;
   message: string;
 }
+
+export interface BleHrStatus {
+  state: "idle" | "scanning" | "connecting" | "streaming" | "unauthorized" | "unavailable" | "error" | string;
+  isListening: boolean;
+  isStreaming: boolean;
+  liveBpm: number | null;
+  latestRrMs: number | null;
+  sensorContact: boolean | null;
+  deviceName: string | null;
+  recentSeries: number[];
+  lastPacketEpochMs: number | null;
+  errorMessage: string | null;
+}

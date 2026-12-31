@@ -4,6 +4,7 @@ import {
   ArrowUpRight,
   Award,
   Bike,
+  Bluetooth,
   Bot,
   Calendar,
   Download,
@@ -25,6 +26,7 @@ import {
   AgentStorageStatus,
   AgentTraceStep,
   AppearanceMode,
+  BleHrStatus,
   DesignPreferences,
   GarminRegion,
   HomeMetricKind,
@@ -44,6 +46,7 @@ import {
   exitAfterCapture,
   getAgentConfig,
   getAgentStorageStatus,
+  getBleHrStatus,
   getCaptureConfig,
   getCaptureLang,
   getInitialSnapshot,
@@ -54,10 +57,18 @@ import {
   renameActivity,
   runAgentAnalysis,
   saveExportFile,
+  setWidgetLanguage,
+  startBleHr,
+  stopBleHr,
   subscribeAgentTraceEvents,
+  subscribeBleHrUpdates,
   subscribeGarminSsoEvents,
+  subscribeNavigateTab,
   subscribePreferencesShortcut,
+  subscribeSyncState,
+  subscribeTelemetryUpdated,
   syncTelemetry,
+  syncTelemetryIfStale,
   updateHydration,
   updateStepGoal,
   updateStrengthSet,
@@ -176,6 +187,8 @@ export default function App() {
   const [activeAgentSessionId, setActiveAgentSessionId] = useState<string | null>(null);
   const [liveAgentTraceSteps, setLiveAgentTraceSteps] = useState<AgentTraceStep[]>([]);
   const [isAgentRunning, setIsAgentRunning] = useState(false);
+  const [bleHr, setBleHr] = useState<BleHrStatus | null>(null);
+  const [clockTick, setClockTick] = useState(0);
   const [avatarLoadError, setAvatarLoadError] = useState(false);
   const [landscapeSpec, setLandscapeSpec] = useState<LandscapeChartSpec | null>(null);
   const [posterActivity, setPosterActivity] = useState<ActivityItem | null>(null);
@@ -225,6 +238,108 @@ export default function App() {
   }, [isDarkResolved, designPrefs, reducedMotion]);
 
   useEffect(() => {
+    if (!isCaptureMode) {
+      setWidgetLanguage(lang).catch(() => {});
+    }
+  }, [lang, isCaptureMode]);
+
+  useEffect(() => {
+    let unNav: (() => void) | null = null;
+    let unSync: (() => void) | null = null;
+    let unSyncState: (() => void) | null = null;
+    let unBle: (() => void) | null = null;
+    subscribeNavigateTab((tab) => {
+      if (tab === "today" || tab === "activities" || tab === "trends" || tab === "hub" || tab === "coach") {
+        setShowAccountModal(false);
+        setLandscapeSpec(null);
+        setActiveTab(tab);
+      }
+    }).then((u) => {
+      unNav = u;
+    });
+    subscribeTelemetryUpdated((fresh) => {
+      setSnapshot(fresh);
+    }).then((u) => {
+      unSync = u;
+    });
+    subscribeSyncState((syncing) => {
+      setIsSyncing(syncing);
+    }).then((u) => {
+      unSyncState = u;
+    });
+    getBleHrStatus()
+      .then((st) => {
+        if (st) setBleHr(st);
+      })
+      .catch(() => {});
+    subscribeBleHrUpdates((st) => {
+      setBleHr(st);
+    }).then((u) => {
+      unBle = u;
+    });
+    const onWakeSync = () => {
+      if (document.visibilityState === "visible") {
+        syncTelemetryIfStale(30).catch(() => {});
+      }
+    };
+    const onOnline = () => {
+      syncTelemetryIfStale(10).catch(() => {});
+    };
+    document.addEventListener("visibilitychange", onWakeSync);
+    window.addEventListener("online", onOnline);
+    const clockTimer = window.setInterval(() => setClockTick((v) => v + 1), 30_000);
+    return () => {
+      if (unNav) unNav();
+      if (unSync) unSync();
+      if (unSyncState) unSyncState();
+      if (unBle) unBle();
+      document.removeEventListener("visibilitychange", onWakeSync);
+      window.removeEventListener("online", onOnline);
+      window.clearInterval(clockTimer);
+    };
+  }, []);
+
+  // Returning to the My Day 首屏 tab refreshes automatically if cached telemetry is >60s old
+  useEffect(() => {
+    if (isCaptureMode || !snapshot?.isConnected || activeTab !== "today") return;
+    syncTelemetryIfStale(60).catch(() => {});
+  }, [activeTab, isCaptureMode, snapshot?.isConnected]);
+
+  const handleToggleBleHr = useCallback(async () => {
+    try {
+      if (bleHr?.isListening) {
+        const st = await stopBleHr();
+        setBleHr(st);
+        showToast(tr(lang, "已停止 1Hz 蓝牙心率监听", "Stopped 1Hz BLE heart rate listener"));
+      } else {
+        const st = await startBleHr();
+        setBleHr(st);
+        if (st.state === "unauthorized") {
+          showToast(
+            tr(
+              lang,
+              "请在系统设置 → 隐私与安全性 → 蓝牙中允许 CarbonTrack",
+              "Grant Bluetooth permission in System Settings → Privacy & Security → Bluetooth"
+            )
+          );
+        } else if (st.state === "unavailable") {
+          showToast(tr(lang, "未检测到可用的蓝牙 BLE 适配器", "No Bluetooth LE adapter available"));
+        } else {
+          showToast(
+            tr(
+              lang,
+              "正在监听 0x180D · 请在佳明手表开启「腕式心率 → 心率推送」",
+              "Scanning BLE 0x180D · Enable 'Broadcast HR' on your Garmin watch"
+            )
+          );
+        }
+      }
+    } catch (err) {
+      showToast(String(err));
+    }
+  }, [bleHr?.isListening, lang, showToast]);
+
+  useEffect(() => {
     setAvatarLoadError(false);
   }, [snapshot?.userAvatarUrl]);
 
@@ -248,6 +363,12 @@ export default function App() {
         if (!snap.isConnected) {
           setSettingsInitialSection("account");
           setShowAccountModal(true);
+        } else if (!captureDir) {
+          syncTelemetryIfStale(15)
+            .then((fresh) => {
+              if (fresh) setSnapshot(fresh);
+            })
+            .catch(() => {});
         }
       })
       .catch((err) => showToast(String(err)));
@@ -834,18 +955,27 @@ export default function App() {
 
   const regionDomain = snapshot.region === "global" ? "garmin.com" : "garmin.cn";
   const latestSyncLabel = (() => {
+    void clockTick;
     if (isSyncing) return tr(lang, "正在同步…", "Syncing…");
     const parsed = snapshot.lastUpdatedIso ? new Date(snapshot.lastUpdatedIso) : null;
     if (!parsed || Number.isNaN(parsed.getTime())) {
       return tr(lang, "最新同步 刚刚", "Synced just now");
     }
     const now = new Date();
+    const diffSec = Math.max(0, Math.floor((now.getTime() - parsed.getTime()) / 1000));
     const sameDay =
       parsed.getFullYear() === now.getFullYear() &&
       parsed.getMonth() === now.getMonth() &&
       parsed.getDate() === now.getDate();
     const hh = String(parsed.getHours()).padStart(2, "0");
     const mm = String(parsed.getMinutes()).padStart(2, "0");
+    if (diffSec < 60) {
+      return tr(lang, `刚刚同步 · ${hh}:${mm}`, `Just synced · ${hh}:${mm}`);
+    }
+    if (diffSec < 3600 && sameDay) {
+      const mins = Math.floor(diffSec / 60);
+      return tr(lang, `${mins}分钟前 · ${hh}:${mm}`, `${mins}m ago · ${hh}:${mm}`);
+    }
     if (sameDay) {
       return tr(lang, `最新同步 ${hh}:${mm}`, `Synced ${hh}:${mm}`);
     }
@@ -964,6 +1094,91 @@ export default function App() {
               </div>
 
               <div className="flex items-center gap-2">
+                {/* 1Hz BLE Live Heart Rate Pill */}
+                <button
+                  type="button"
+                  onClick={handleToggleBleHr}
+                  title={
+                    bleHr?.isStreaming
+                      ? tr(
+                          lang,
+                          `${bleHr.deviceName || "Garmin"} 1Hz 实时心率${bleHr.latestRrMs ? ` · RR ${bleHr.latestRrMs}ms` : ""} · 点击停止监听`,
+                          `${bleHr.deviceName || "Garmin"} 1Hz BLE Live HR${bleHr.latestRrMs ? ` · RR ${bleHr.latestRrMs}ms` : ""} · Click to stop`
+                        )
+                      : bleHr?.isListening
+                      ? tr(
+                          lang,
+                          "正在扫描佳明手表「心率推送」(BLE 0x180D) · 点击停止",
+                          "Scanning for Garmin HR Broadcast (BLE 0x180D) · Click to stop"
+                        )
+                      : bleHr?.state === "unauthorized"
+                      ? tr(
+                          lang,
+                          "蓝牙权限未开启 · 请在系统设置中授权 CarbonTrack",
+                          "Bluetooth permission denied · Enable in System Settings"
+                        )
+                      : tr(
+                          lang,
+                          "点击开启 1Hz 蓝牙实时心率接收（手表需开启「心率推送」）",
+                          "Start 1Hz BLE Live Heart Rate (enable Broadcast HR on watch)"
+                        )
+                  }
+                  className="px-3 py-1 rounded-full border text-[11.5px] font-medium flex items-center gap-1.5 cursor-pointer carbon-press"
+                  style={{
+                    background: bleHr?.isStreaming
+                      ? "rgba(255, 85, 65, 0.14)"
+                      : bleHr?.isListening
+                      ? "rgba(61, 214, 156, 0.10)"
+                      : "var(--surface)",
+                    borderColor: bleHr?.isStreaming
+                      ? "rgba(255, 85, 65, 0.48)"
+                      : bleHr?.isListening
+                      ? "rgba(61, 214, 156, 0.36)"
+                      : bleHr?.state === "unauthorized"
+                      ? "rgba(245, 158, 11, 0.45)"
+                      : "var(--outline)",
+                    color: bleHr?.isStreaming
+                      ? "var(--hr)"
+                      : bleHr?.isListening
+                      ? "var(--secondary)"
+                      : bleHr?.state === "unauthorized"
+                      ? "var(--tertiary)"
+                      : "var(--text-sub)",
+                  }}
+                >
+                  {bleHr?.isStreaming && bleHr.liveBpm != null ? (
+                    <>
+                      <span
+                        className="w-2 h-2 rounded-full animate-pulse shrink-0"
+                        style={{ background: "var(--hr)" }}
+                      />
+                      <span className="mono font-bold">{bleHr.liveBpm} bpm</span>
+                      <span className="mono text-[10px] opacity-80">
+                        {bleHr.deviceName || "BLE"}
+                      </span>
+                    </>
+                  ) : bleHr?.isListening ? (
+                    <>
+                      <Bluetooth className="w-3.5 h-3.5 animate-pulse" />
+                      <span>
+                        {bleHr.state === "connecting"
+                          ? tr(lang, "连接手表…", "Connecting…")
+                          : tr(lang, "监听心率推送…", "Scanning 180D…")}
+                      </span>
+                    </>
+                  ) : bleHr?.state === "unauthorized" ? (
+                    <>
+                      <Bluetooth className="w-3.5 h-3.5" />
+                      <span>{tr(lang, "蓝牙未授权", "BT Denied")}</span>
+                    </>
+                  ) : (
+                    <>
+                      <Bluetooth className="w-3.5 h-3.5 opacity-80" />
+                      <span>{tr(lang, "实时心率", "BLE HR")}</span>
+                    </>
+                  )}
+                </button>
+
                 {activeTab !== "coach" && (
                   <button
                     type="button"
@@ -1096,6 +1311,8 @@ export default function App() {
                   setHubSubTab("calendar");
                   setActiveTab("hub");
                 }}
+                bleHr={bleHr}
+                onToggleBleHr={handleToggleBleHr}
               />
             )}
 
