@@ -55,6 +55,7 @@ export function MyDayV2({
   onSelectActivity,
   onOpenCalendarHub,
   bleHr,
+  bleWindowSeconds = 45,
 }: {
   snapshot: TelemetrySnapshot;
   lang: ResolvedLanguage;
@@ -79,6 +80,7 @@ export function MyDayV2({
   onSelectActivity: (activityId: string) => void;
   onOpenCalendarHub: () => void;
   bleHr?: BleHrStatus | null;
+  bleWindowSeconds?: number;
 }) {
   const now = new Date();
   const todayIso = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(
@@ -454,7 +456,7 @@ export function MyDayV2({
                       color="var(--hr)"
                       restingBpm={snapshot.heartRate.restingBpm}
                       meanPrefix={tr(lang, "均", "Avg")}
-                      windowSlots={45}
+                      windowSlots={bleWindowSeconds}
                     />
                   ) : (
                     <MiniSplineSparkline
@@ -477,8 +479,8 @@ export function MyDayV2({
                     {isBleLive
                       ? tr(
                           lang,
-                          `BLE 0x180D 实时延展 (${Math.min(45, liveSeries.length)}s)`,
-                          `BLE 0x180D Live (${Math.min(45, liveSeries.length)}s)`
+                          `BLE 0x180D 实时延展 (${Math.min(bleWindowSeconds, liveSeries.length)}s)`,
+                          `BLE 0x180D Live (${Math.min(bleWindowSeconds, liveSeries.length)}s)`
                         )
                       : tr(lang, "过去 4 小时", "Past 4 Hours")}
                   </span>
@@ -663,7 +665,7 @@ export function MyDayV2({
                   type="button"
                   onClick={onSaveStepGoal}
                   className="px-2.5 py-1.5 rounded-lg text-xs font-semibold cursor-pointer carbon-press"
-                  style={{ background: "var(--secondary)", color: "#082016" }}
+                  style={{ background: "var(--primary)", color: "var(--on-primary)" }}
                 >
                   OK
                 </button>
@@ -939,7 +941,7 @@ export function MyDayV2({
                   type="button"
                   onClick={onSaveWeight}
                   className="px-2.5 py-1 rounded-md text-[11px] font-semibold cursor-pointer carbon-press"
-                  style={{ background: "var(--secondary)", color: "#082016" }}
+                  style={{ background: "var(--primary)", color: "var(--on-primary)" }}
                 >
                   {tr(lang, "保存", "Save")}
                 </button>

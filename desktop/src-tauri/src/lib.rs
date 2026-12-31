@@ -37,6 +37,7 @@ pub struct AppState {
     pub sync_in_flight: Arc<AtomicBool>,
     pub last_sync_epoch_ms: Arc<AtomicI64>,
     pub window_visible: Arc<AtomicBool>,
+    pub keep_in_menu_bar: Arc<AtomicBool>,
 }
 
 impl AppState {
@@ -58,6 +59,16 @@ impl AppState {
 
     fn ble_pref_path(&self) -> PathBuf {
         self.data_dir.join("ble_hr_enabled.txt")
+    }
+
+    fn keep_menu_bar_path(&self) -> PathBuf {
+        self.data_dir.join("keep_in_menu_bar.txt")
+    }
+
+    pub fn set_keep_in_menu_bar_pref(&self, enabled: bool) {
+        self.keep_in_menu_bar.store(enabled, Ordering::SeqCst);
+        let _ = fs::create_dir_all(&self.data_dir);
+        let _ = fs::write(self.keep_menu_bar_path(), if enabled { "1" } else { "0" });
     }
 
     pub fn set_ble_enabled_pref(&self, enabled: bool) {
@@ -1010,6 +1021,26 @@ fn get_ble_hr_status(state: State<'_, Arc<AppState>>) -> ble_hr::BleHrStatus {
 }
 
 #[tauri::command]
+fn get_ble_auto_start(state: State<'_, Arc<AppState>>) -> bool {
+    state.is_ble_enabled_pref()
+}
+
+#[tauri::command]
+fn set_ble_auto_start(state: State<'_, Arc<AppState>>, enabled: bool) {
+    state.set_ble_enabled_pref(enabled);
+}
+
+#[tauri::command]
+fn get_keep_in_menu_bar(state: State<'_, Arc<AppState>>) -> bool {
+    state.keep_in_menu_bar.load(Ordering::SeqCst)
+}
+
+#[tauri::command]
+fn set_keep_in_menu_bar(state: State<'_, Arc<AppState>>, enabled: bool) {
+    state.set_keep_in_menu_bar_pref(enabled);
+}
+
+#[tauri::command]
 async fn start_ble_hr(
     app: AppHandle,
     state: State<'_, Arc<AppState>>,
@@ -1243,7 +1274,9 @@ pub fn run() {
                     #[cfg(target_os = "macos")]
                     tauri::WindowEvent::CloseRequested { api, .. } => {
                         let state = window.state::<Arc<AppState>>();
-                        if !state.is_quitting.load(Ordering::SeqCst) {
+                        if !state.is_quitting.load(Ordering::SeqCst)
+                            && state.keep_in_menu_bar.load(Ordering::SeqCst)
+                        {
                             api.prevent_close();
                             state.window_visible.store(false, Ordering::SeqCst);
                             let _ = window.hide();
@@ -1294,6 +1327,11 @@ pub fn run() {
                 0
             };
 
+            let saved_keep_in_menu_bar = fs::read_to_string(data_dir.join("keep_in_menu_bar.txt"))
+                .ok()
+                .map(|s| s.trim() != "0")
+                .unwrap_or(true);
+
             let state = Arc::new(AppState {
                 client: build_http_client(),
                 data_dir: data_dir.clone(),
@@ -1308,6 +1346,7 @@ pub fn run() {
                 sync_in_flight: Arc::new(AtomicBool::new(false)),
                 last_sync_epoch_ms: Arc::new(AtomicI64::new(initial_sync_ms)),
                 window_visible: Arc::new(AtomicBool::new(true)),
+                keep_in_menu_bar: Arc::new(AtomicBool::new(saved_keep_in_menu_bar)),
             });
             let _ = state.app_handle.set(app.handle().clone());
             app.manage(state.clone());
@@ -1422,6 +1461,10 @@ pub fn run() {
             set_widget_language,
             refresh_widgets_now,
             get_ble_hr_status,
+            get_ble_auto_start,
+            set_ble_auto_start,
+            get_keep_in_menu_bar,
+            set_keep_in_menu_bar,
             start_ble_hr,
             stop_ble_hr,
             capture_native_webview_png,

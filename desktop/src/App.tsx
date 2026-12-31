@@ -79,13 +79,25 @@ import {
 } from "./components/TelemetryCharts";
 import { AnatomicalMuscleHeatmapCard } from "./components/AnatomicalMuscleMap";
 import { PosterStudioModal } from "./components/PosterStudioModal";
-import { GarminAccountModal, LandscapeChartCockpitModal, ManagedAuthFlowRequest } from "./components/Modals";
+import { LandscapeChartCockpitModal, ManagedAuthFlowRequest } from "./components/Modals";
+import { PreferencesModal, PreferencesSectionId } from "./components/PreferencesModal";
 import { GarminAuthOverlayPhase, GarminAuthTransitionOverlay } from "./components/GarminAuthTransitionOverlay";
 import { CarbonSidebar } from "./components/CarbonSidebar";
 import { MyDayV2 } from "./components/MyDayV2";
 import { StrengthSetsPanel } from "./components/StrengthSetsPanel";
 import { TrainingCalendarV2 } from "./components/TrainingCalendarV2";
 import { AICoachV2 } from "./components/AICoachV2";
+import {
+  AppBehaviorPrefs,
+  ShortcutMap,
+  formatShortcutBadge,
+  isMacPlatform,
+  loadAppBehaviorPrefs,
+  loadShortcutMap,
+  matchesShortcutEvent,
+  saveAppBehaviorPrefs,
+  saveShortcutMap,
+} from "./shortcuts";
 
 const NAV_SPRING = {
   type: "spring" as const,
@@ -176,7 +188,11 @@ export default function App() {
 
   // Modals & Interactive Drawers
   const [showAccountModal, setShowAccountModal] = useState(false);
-  const [settingsInitialSection, setSettingsInitialSection] = useState<"design" | "account" | "ai">("design");
+  const [settingsInitialSection, setSettingsInitialSection] = useState<PreferencesSectionId>("general");
+  const [appPrefs, setAppPrefs] = useState<AppBehaviorPrefs>(() => loadAppBehaviorPrefs());
+  const [shortcuts, setShortcuts] = useState<ShortcutMap>(() => loadShortcutMap());
+  const [showCmdOverlay, setShowCmdOverlay] = useState(false);
+  const cmdHoldTimerRef = useRef<number | null>(null);
 
   // Lightweight AI Coach Agent State (Local + iCloud Drive Persisted)
   const [agentConfig, setAgentConfig] = useState<AgentConfig | null>(null);
@@ -297,11 +313,23 @@ export default function App() {
     };
   }, []);
 
-  // Returning to the My Day 首屏 tab refreshes automatically if cached telemetry is >60s old
+  // Returning to the My Day 首屏 tab refreshes automatically if cached telemetry exceeds configured stale window
   useEffect(() => {
     if (isCaptureMode || !snapshot?.isConnected || activeTab !== "today") return;
-    syncTelemetryIfStale(60).catch(() => {});
-  }, [activeTab, isCaptureMode, snapshot?.isConnected]);
+    syncTelemetryIfStale(Math.min(60, appPrefs.foregroundStaleSeconds)).catch(() => {});
+  }, [activeTab, isCaptureMode, snapshot?.isConnected, appPrefs.foregroundStaleSeconds]);
+
+  // Foreground periodic freshness sync honoring user's configured interval
+  useEffect(() => {
+    if (isCaptureMode || !snapshot?.isConnected) return;
+    const intervalMs = appPrefs.foregroundStaleSeconds * 1000;
+    const timer = window.setInterval(() => {
+      if (document.visibilityState === "visible") {
+        syncTelemetryIfStale(appPrefs.foregroundStaleSeconds).catch(() => {});
+      }
+    }, intervalMs);
+    return () => window.clearInterval(timer);
+  }, [isCaptureMode, snapshot?.isConnected, appPrefs.foregroundStaleSeconds]);
 
   const handleToggleBleHr = useCallback(async () => {
     try {
@@ -361,7 +389,7 @@ export default function App() {
         if (!snap.isConnected) {
           setSettingsInitialSection("account");
           setShowAccountModal(true);
-        } else if (!captureDir) {
+        } else if (!captureDir && appPrefs.autoSyncOnLaunch) {
           syncTelemetryIfStale(15)
             .then((fresh) => {
               if (fresh) setSnapshot(fresh);
@@ -727,13 +755,13 @@ export default function App() {
     }
   }, [isSyncing, lang, showToast]);
 
-  // Global Desktop Keyboard Shortcuts (`⌘1..⌘4` instant per `animate` rule, `⌘,` Settings modal, `⌘R` Sync)
+  // Global Customizable Desktop Keyboard Shortcuts & Hold-⌘ Floating Keycap Overlay
   const lastPrefToggleRef = useRef(0);
   const togglePreferencesModal = useCallback(() => {
     const now = Date.now();
     if (now - lastPrefToggleRef.current < 150) return;
     lastPrefToggleRef.current = now;
-    setSettingsInitialSection("design");
+    setSettingsInitialSection("general");
     setShowAccountModal((prev) => !prev);
   }, []);
 
@@ -748,41 +776,112 @@ export default function App() {
   }, [togglePreferencesModal]);
 
   useEffect(() => {
+    const isMac = isMacPlatform();
+    const holdKey = isMac ? "Meta" : "Control";
+    const clearHold = () => {
+      if (cmdHoldTimerRef.current !== null) {
+        window.clearTimeout(cmdHoldTimerRef.current);
+        cmdHoldTimerRef.current = null;
+      }
+      setShowCmdOverlay(false);
+    };
+
     const onKeyDown = (e: KeyboardEvent) => {
-      if (!(e.metaKey || e.ctrlKey)) return;
-      if (e.key === "," || e.code === "Comma") {
-        e.preventDefault();
-        togglePreferencesModal();
+      // Hold-⌘ overlay detection (180ms hold avoids flash during fast ⌘C / ⌘1)
+      if (e.key === holdKey && !e.repeat) {
+        if (
+          appPrefs.holdCmdOverlay &&
+          !showAccountModal &&
+          !landscapeSpec &&
+          !posterActivity &&
+          authOverlayPhase.kind === "idle"
+        ) {
+          if (cmdHoldTimerRef.current !== null) window.clearTimeout(cmdHoldTimerRef.current);
+          cmdHoldTimerRef.current = window.setTimeout(() => {
+            cmdHoldTimerRef.current = null;
+            setShowCmdOverlay(true);
+          }, 180);
+        }
         return;
       }
-      if (e.key === "1") {
+
+      // Any non-modifier key cancels pending hold reveal immediately
+      clearHold();
+
+      // Never hijack custom shortcut recording inside Preferences modal
+      if (showAccountModal) return;
+
+      const target = e.target as HTMLElement | null;
+      const isEditable =
+        target &&
+        (target.tagName === "INPUT" ||
+          target.tagName === "TEXTAREA" ||
+          target.isContentEditable);
+
+      if (matchesShortcutEvent(e, shortcuts.openPreferences, isMac)) {
+        e.preventDefault();
+        togglePreferencesModal();
+      } else if (matchesShortcutEvent(e, shortcuts.navToday, isMac)) {
         e.preventDefault();
         setNavViaKeyboard(true);
         setActiveTab("today");
-      } else if (e.key === "2") {
+      } else if (matchesShortcutEvent(e, shortcuts.navActivities, isMac)) {
         e.preventDefault();
         setNavViaKeyboard(true);
         setActiveTab("activities");
-      } else if (e.key === "3") {
+      } else if (matchesShortcutEvent(e, shortcuts.navTrends, isMac)) {
         e.preventDefault();
         setNavViaKeyboard(true);
         setActiveTab("trends");
-      } else if (e.key === "4") {
+      } else if (matchesShortcutEvent(e, shortcuts.navHub, isMac)) {
         e.preventDefault();
         setNavViaKeyboard(true);
         setActiveTab("hub");
-      } else if (e.key === "5" || e.key.toLowerCase() === "j") {
+      } else if (matchesShortcutEvent(e, shortcuts.navCoach, isMac)) {
         e.preventDefault();
         setNavViaKeyboard(true);
         setActiveTab("coach");
-      } else if (e.key.toLowerCase() === "r") {
+      } else if (!isEditable && matchesShortcutEvent(e, shortcuts.syncNow, isMac)) {
         e.preventDefault();
         handleSync();
+      } else if (!isEditable && matchesShortcutEvent(e, shortcuts.toggleBleHr, isMac)) {
+        e.preventDefault();
+        void handleToggleBleHr();
       }
     };
+
+    const onKeyUp = (e: KeyboardEvent) => {
+      if (e.key === holdKey) {
+        clearHold();
+      }
+    };
+
+    const onVisibility = () => {
+      if (document.visibilityState !== "visible") clearHold();
+    };
+
     window.addEventListener("keydown", onKeyDown, { capture: true });
-    return () => window.removeEventListener("keydown", onKeyDown, { capture: true });
-  }, [handleSync, togglePreferencesModal]);
+    window.addEventListener("keyup", onKeyUp, { capture: true });
+    window.addEventListener("blur", clearHold);
+    document.addEventListener("visibilitychange", onVisibility);
+    return () => {
+      clearHold();
+      window.removeEventListener("keydown", onKeyDown, { capture: true });
+      window.removeEventListener("keyup", onKeyUp, { capture: true });
+      window.removeEventListener("blur", clearHold);
+      document.removeEventListener("visibilitychange", onVisibility);
+    };
+  }, [
+    appPrefs.holdCmdOverlay,
+    authOverlayPhase.kind,
+    handleSync,
+    handleToggleBleHr,
+    landscapeSpec,
+    posterActivity,
+    shortcuts,
+    showAccountModal,
+    togglePreferencesModal,
+  ]);
 
   // Load Trends Explorer Dataset with request-sequence guard (eliminates race / unit bleed-through!)
   useEffect(() => {
@@ -801,6 +900,7 @@ export default function App() {
     accentColor: string,
     unit: string,
     opts?: {
+      title?: string;
       initialRange?: MetricTimeRange;
       initialYear?: number | null;
       initialLockedIndex?: number | null;
@@ -809,7 +909,7 @@ export default function App() {
     }
   ) => {
     setLandscapeSpec({
-      title: metricTitle(kind, lang),
+      title: opts?.title || metricTitle(kind, lang),
       subtitle: tr(
         lang,
         "支持今日至 1 年多尺度曲线及自然年归档切换 · 点击打点可锁定日期",
@@ -1054,6 +1154,8 @@ export default function App() {
             }}
             bleHr={bleHr}
             onToggleBleHr={handleToggleBleHr}
+            shortcuts={shortcuts}
+            showCmdOverlay={showCmdOverlay}
           />
 
           {/* Main Desktop Workspace Area */}
@@ -1115,8 +1217,12 @@ export default function App() {
                     type="button"
                     onClick={handleSync}
                     disabled={isSyncing}
-                    title={tr(lang, "立即同步佳明数据 (⌘R)", "Sync Garmin Data (⌘R)")}
-                    className="px-2.5 py-0.5 rounded-full font-medium text-[11.5px] flex items-center gap-1.5 cursor-pointer carbon-press disabled:opacity-60"
+                    title={tr(
+                      lang,
+                      `立即同步佳明数据 (${formatShortcutBadge(shortcuts.syncNow)})`,
+                      `Sync Garmin Data (${formatShortcutBadge(shortcuts.syncNow)})`
+                    )}
+                    className="relative px-2.5 py-0.5 rounded-full font-medium text-[11.5px] flex items-center gap-1.5 cursor-pointer carbon-press disabled:opacity-60"
                     style={{
                       background: "var(--surface-hi)",
                       color: "var(--text-main)",
@@ -1124,7 +1230,11 @@ export default function App() {
                   >
                     <RefreshCw className={`w-3 h-3 ${isSyncing ? "animate-spin" : ""}`} style={{ color: "var(--secondary)" }} />
                     <span>{tr(lang, "同步", "Sync")}</span>
-                    <span className="mono text-[10px]" style={{ color: "var(--text-muted)" }}>⌘R</span>
+                    {showCmdOverlay && (
+                      <span className="cmd-keycap-overlay absolute inset-0 rounded-full flex items-center justify-center mono text-[10.5px] font-semibold pointer-events-none">
+                        {formatShortcutBadge(shortcuts.syncNow)}
+                      </span>
+                    )}
                   </button>
                 </div>
               </div>
@@ -1203,6 +1313,7 @@ export default function App() {
                   setActiveTab("hub");
                 }}
                 bleHr={bleHr}
+                bleWindowSeconds={appPrefs.bleWindowSeconds}
               />
             )}
 
@@ -1753,12 +1864,12 @@ export default function App() {
                                               onClick={() => setOverlayChannel(ch)}
                                               className="relative px-2.5 py-1 rounded-lg font-semibold cursor-pointer carbon-press"
                                               style={{
-                                                color: active ? "var(--secondary)" : "var(--text-sub)",
+                                                color: active ? "var(--primary)" : "var(--text-sub)",
                                               }}
                                             >
                                               {active &&
                                                 renderSlidingPill("overlayChannelPill", "absolute inset-0 rounded-lg", {
-                                                  background: "var(--surface-hi)",
+                                                  background: "rgba(255, 85, 65, 0.14)",
                                                 })}
                                               <span className="relative z-10">{lbl}</span>
                                             </button>
@@ -2189,6 +2300,8 @@ export default function App() {
                         {(
                           [
                             "heartRate",
+                            "hrv",
+                            "runDistance",
                             "bodyBattery",
                             "stress",
                             "steps",
@@ -2247,8 +2360,9 @@ export default function App() {
                               onClick={() => setTrendYear(trendYear === yr ? null : yr)}
                               className="px-2 py-0.5 rounded-md text-[11px] mono border cursor-pointer carbon-press"
                               style={{
-                                background: trendYear === yr ? "var(--surface-hi)" : "transparent",
-                                borderColor: trendYear === yr ? "var(--secondary)" : "var(--outline)",
+                                background: trendYear === yr ? "rgba(255, 85, 65, 0.12)" : "transparent",
+                                borderColor: trendYear === yr ? "rgba(255, 85, 65, 0.48)" : "var(--outline)",
+                                color: trendYear === yr ? "var(--primary)" : "var(--text-sub)",
                               }}
                             >
                               {yr}
@@ -3779,13 +3893,16 @@ export default function App() {
 
         {isCaptureMode ? (
           showAccountModal && (
-            <GarminAccountModal
+            <PreferencesModal
               key="settings-modal"
               snapshot={snapshot}
               langMode={langMode}
               resolvedLang={lang}
               appearanceMode={appearanceMode}
               designPrefs={designPrefs}
+              appPrefs={appPrefs}
+              shortcuts={shortcuts}
+              bleHr={bleHr}
               isDarkResolved={isDarkResolved}
               reducedMotion={reducedMotion}
               ssoStatus={ssoStatus}
@@ -3798,6 +3915,13 @@ export default function App() {
                 setAgentConfig(cfg);
                 setAgentStorageStatus(st);
                 listAgentSessions().then(setAgentSessions).catch(() => {});
+                showToast(
+                  tr(
+                    lang,
+                    "AI 配置与存储设置已保存至本机",
+                    "AI & storage settings saved locally"
+                  )
+                );
               }}
               onSelectSsoRegion={(r) => {
                 pendingSsoRegionRef.current = r;
@@ -3815,6 +3939,16 @@ export default function App() {
                 setDesignPrefs(next);
                 localStorage.setItem("carbontrack.design_prefs", JSON.stringify(next));
               }}
+              onChangeAppPrefs={(next) => {
+                setAppPrefs(next);
+                saveAppBehaviorPrefs(next);
+              }}
+              onChangeShortcuts={(next) => {
+                setShortcuts(next);
+                saveShortcutMap(next);
+              }}
+              onToggleBleHr={handleToggleBleHr}
+              onNotify={showToast}
               onSnapshotUpdated={(next) => setSnapshot(next)}
               onClose={() => setShowAccountModal(false)}
             />
@@ -3822,13 +3956,16 @@ export default function App() {
         ) : (
           <AnimatePresence>
             {showAccountModal && (
-              <GarminAccountModal
+              <PreferencesModal
                 key="settings-modal"
                 snapshot={snapshot}
                 langMode={langMode}
                 resolvedLang={lang}
                 appearanceMode={appearanceMode}
                 designPrefs={designPrefs}
+                appPrefs={appPrefs}
+                shortcuts={shortcuts}
+                bleHr={bleHr}
                 isDarkResolved={isDarkResolved}
                 reducedMotion={reducedMotion}
                 ssoStatus={ssoStatus}
@@ -3841,6 +3978,13 @@ export default function App() {
                   setAgentConfig(cfg);
                   setAgentStorageStatus(st);
                   listAgentSessions().then(setAgentSessions).catch(() => {});
+                  showToast(
+                    tr(
+                      lang,
+                      "AI 配置与存储设置已保存至本机",
+                      "AI & storage settings saved locally"
+                    )
+                  );
                 }}
                 onSelectSsoRegion={(r) => {
                   pendingSsoRegionRef.current = r;
@@ -3858,6 +4002,16 @@ export default function App() {
                   setDesignPrefs(next);
                   localStorage.setItem("carbontrack.design_prefs", JSON.stringify(next));
                 }}
+                onChangeAppPrefs={(next) => {
+                  setAppPrefs(next);
+                  saveAppBehaviorPrefs(next);
+                }}
+                onChangeShortcuts={(next) => {
+                  setShortcuts(next);
+                  saveShortcutMap(next);
+                }}
+                onToggleBleHr={handleToggleBleHr}
+                onNotify={showToast}
                 onSnapshotUpdated={(next) => setSnapshot(next)}
                 onClose={() => setShowAccountModal(false)}
               />

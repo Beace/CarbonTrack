@@ -189,9 +189,9 @@ export function LandscapeChartCockpitModal({
           <div>
             <div className="flex items-center gap-2.5 flex-wrap">
               <h2 className="text-[16.5px] font-semibold">
-                {spec.metricKind ? metricTitle(spec.metricKind, lang) : spec.title}
+                {spec.title || (spec.metricKind ? metricTitle(spec.metricKind, lang) : "")}
               </h2>
-              {spec.initialRange && range === spec.initialRange && (
+              {spec.initialDataset && spec.initialRange && range === spec.initialRange && (
                 <span
                   className="px-2 py-0.5 rounded-full text-[10.5px] mono border"
                   style={{
@@ -715,7 +715,7 @@ export function GarminAccountModal({
                 onClick={() => setSection(key)}
                 className="relative py-2 px-3 rounded-lg text-xs font-semibold flex items-center justify-center gap-2 cursor-pointer carbon-press"
                 style={{
-                  color: active ? "var(--on-primary)" : "var(--text-sub)",
+                  color: active ? "var(--primary)" : "var(--text-sub)",
                 }}
               >
                 {active && (
@@ -723,8 +723,11 @@ export function GarminAccountModal({
                     layoutId="settingsSectionPill"
                     initial={false}
                     transition={PILL_SPRING}
-                    className="absolute inset-0 rounded-lg"
-                    style={{ background: "var(--primary)" }}
+                    className="absolute inset-0 rounded-lg border"
+                    style={{
+                      background: "rgba(255, 85, 65, 0.14)",
+                      borderColor: "rgba(255, 85, 65, 0.44)",
+                    }}
                   />
                 )}
                 <Icon className="w-3.5 h-3.5 relative z-10" />
@@ -743,7 +746,7 @@ export function GarminAccountModal({
             >
               <div className="flex items-center justify-between">
                 <span className="text-xs font-semibold flex items-center gap-2">
-                  <Globe className="w-3.5 h-3.5" style={{ color: "var(--secondary)" }} />
+                  <Globe className="w-3.5 h-3.5" style={{ color: "var(--primary)" }} />
                   {tr(resolvedLang, "显示语言", "Display Language")}
                 </span>
                 <span className="text-[11px]" style={{ color: "var(--text-sub)" }}>
@@ -766,7 +769,7 @@ export function GarminAccountModal({
                       onClick={() => onChangeLangMode(m)}
                       className="relative py-2 rounded-lg text-xs font-semibold cursor-pointer carbon-press"
                       style={{
-                        color: active ? "var(--on-primary)" : "var(--text-main)",
+                        color: active ? "var(--primary)" : "var(--text-sub)",
                       }}
                     >
                       {active && (
@@ -774,8 +777,11 @@ export function GarminAccountModal({
                           layoutId="settingsLangPill"
                           initial={false}
                           transition={PILL_SPRING}
-                          className="absolute inset-0 rounded-lg"
-                          style={{ background: "var(--primary)" }}
+                          className="absolute inset-0 rounded-lg border"
+                          style={{
+                            background: "rgba(255, 85, 65, 0.14)",
+                            borderColor: "rgba(255, 85, 65, 0.44)",
+                          }}
                         />
                       )}
                       <span className="relative z-10">{label}</span>
@@ -815,7 +821,7 @@ export function GarminAccountModal({
                       onClick={() => onChangeAppearance(a)}
                       className="relative py-2 rounded-lg text-xs font-semibold cursor-pointer carbon-press"
                       style={{
-                        color: active ? "var(--on-primary)" : "var(--text-main)",
+                        color: active ? "var(--primary)" : "var(--text-sub)",
                       }}
                     >
                       {active && (
@@ -823,8 +829,11 @@ export function GarminAccountModal({
                           layoutId="settingsThemePill"
                           initial={false}
                           transition={PILL_SPRING}
-                          className="absolute inset-0 rounded-lg"
-                          style={{ background: "var(--primary)" }}
+                          className="absolute inset-0 rounded-lg border"
+                          style={{
+                            background: "rgba(255, 85, 65, 0.14)",
+                            borderColor: "rgba(255, 85, 65, 0.44)",
+                          }}
                         />
                       )}
                       <span className="relative z-10">{label}</span>
@@ -840,7 +849,7 @@ export function GarminAccountModal({
               style={{ background: "var(--bg-subpanel)", borderColor: "var(--outline)" }}
             >
               <div className="text-xs font-semibold flex items-center gap-2">
-                <Sliders className="w-3.5 h-3.5" style={{ color: "var(--tertiary)" }} />
+                <Sliders className="w-3.5 h-3.5" style={{ color: "var(--primary)" }} />
                 {tr(resolvedLang, "视觉质感与空间密度", "Surface Craft & Spatial Density")}
               </div>
 
@@ -856,8 +865,8 @@ export function GarminAccountModal({
                   }
                   className="p-3 rounded-xl border text-left cursor-pointer carbon-press"
                   style={{
-                    background: "var(--surface)",
-                    borderColor: designPrefs.density === "spacious" ? "var(--primary)" : "var(--outline)",
+                    background: designPrefs.density === "spacious" ? "rgba(255, 85, 65, 0.08)" : "var(--surface)",
+                    borderColor: designPrefs.density === "spacious" ? "rgba(255, 85, 65, 0.48)" : "var(--outline)",
                   }}
                 >
                   <div className="text-[11px]" style={{ color: "var(--text-sub)" }}>
@@ -881,8 +890,8 @@ export function GarminAccountModal({
                   }
                   className="p-3 rounded-xl border text-left cursor-pointer carbon-press"
                   style={{
-                    background: "var(--surface)",
-                    borderColor: designPrefs.showCarbonWeave ? "var(--secondary)" : "var(--outline)",
+                    background: designPrefs.showCarbonWeave ? "rgba(255, 85, 65, 0.08)" : "var(--surface)",
+                    borderColor: designPrefs.showCarbonWeave ? "rgba(255, 85, 65, 0.48)" : "var(--outline)",
                   }}
                 >
                   <div className="text-[11px]" style={{ color: "var(--text-sub)" }}>
@@ -906,8 +915,8 @@ export function GarminAccountModal({
                   }
                   className="p-3 rounded-xl border text-left cursor-pointer carbon-press"
                   style={{
-                    background: "var(--surface)",
-                    borderColor: designPrefs.motionPref === "fluid" ? "var(--tertiary)" : "var(--outline)",
+                    background: designPrefs.motionPref === "fluid" ? "rgba(255, 85, 65, 0.08)" : "var(--surface)",
+                    borderColor: designPrefs.motionPref === "fluid" ? "rgba(255, 85, 65, 0.48)" : "var(--outline)",
                   }}
                 >
                   <div className="text-[11px]" style={{ color: "var(--text-sub)" }}>
@@ -1136,12 +1145,12 @@ export function GarminAccountModal({
                     title={tr(resolvedLang, "点击重新校验安全授权并同步遥测", "Verify OAuth session & sync telemetry")}
                     className="px-2.5 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1.5 cursor-pointer carbon-press disabled:opacity-50"
                     style={{
-                      background: "rgba(78, 222, 163, 0.14)",
-                      border: "1px solid rgba(78, 222, 163, 0.42)",
-                      color: "var(--secondary)",
+                      background: "var(--surface-hi)",
+                      border: "1px solid var(--outline)",
+                      color: "var(--text-main)",
                     }}
                   >
-                    <ShieldCheck className="w-3.5 h-3.5" />
+                    <ShieldCheck className="w-3.5 h-3.5" style={{ color: "var(--secondary)" }} />
                     <span>
                       {snapshot.region === "global"
                         ? tr(resolvedLang, "GLOBAL 在线 · 校验授权", "GLOBAL LIVE · Verify")
@@ -1187,7 +1196,7 @@ export function GarminAccountModal({
             <div className="space-y-1.5">
               <div className="text-xs font-semibold flex items-center justify-between" style={{ color: "var(--text-sub)" }}>
                 <span className="flex items-center gap-1.5">
-                  <Bot className="w-3.5 h-3.5" style={{ color: "var(--secondary)" }} />
+                  <Bot className="w-3.5 h-3.5" style={{ color: "var(--primary)" }} />
                   {tr(resolvedLang, "模型服务商（支持 Tool Calling）", "AI Provider")}
                 </span>
                 <span className="text-[10.5px] mono" style={{ color: "var(--text-muted)" }}>
@@ -1212,9 +1221,9 @@ export function GarminAccountModal({
                       }}
                       className="px-2.5 py-1.5 rounded-lg border text-xs font-semibold cursor-pointer carbon-press"
                       style={{
-                        background: active ? "rgba(61,214,156,0.12)" : "var(--bg-subpanel)",
-                        borderColor: active ? "var(--secondary)" : "var(--outline)",
-                        color: active ? "var(--secondary)" : "var(--text-main)",
+                        background: active ? "rgba(255, 85, 65, 0.13)" : "var(--bg-subpanel)",
+                        borderColor: active ? "rgba(255, 85, 65, 0.52)" : "var(--outline)",
+                        color: active ? "var(--primary)" : "var(--text-main)",
                       }}
                     >
                       {pr.label}
@@ -1322,9 +1331,9 @@ export function GarminAccountModal({
                       onClick={() => setAiDraft((p) => ({ ...p, storageMode: m }))}
                       className="py-2 px-3 rounded-lg border text-xs font-semibold cursor-pointer carbon-press"
                       style={{
-                        background: active ? "var(--surface-hi)" : "var(--surface)",
-                        borderColor: active ? "var(--secondary)" : "var(--outline)",
-                        color: active ? "var(--secondary)" : "var(--text-sub)",
+                        background: active ? "rgba(255, 85, 65, 0.12)" : "var(--surface)",
+                        borderColor: active ? "rgba(255, 85, 65, 0.5)" : "var(--outline)",
+                        color: active ? "var(--primary)" : "var(--text-sub)",
                       }}
                     >
                       {lbl}
@@ -1394,13 +1403,11 @@ export function GarminAccountModal({
                 disabled={aiSaving}
                 onClick={async () => {
                   setAiSaving(true);
+                  setAiTestResult(null);
                   try {
                     const nextStatus = await saveAgentConfig(aiDraft);
                     onAgentConfigSaved?.(aiDraft, nextStatus);
-                    setAiTestResult({
-                      ok: true,
-                      msg: tr(resolvedLang, "AI 配置与存储设置已保存至本机", "AI & storage settings saved locally"),
-                    });
+                    onClose();
                   } catch (e) {
                     setAiTestResult({ ok: false, msg: String(e) });
                   } finally {
@@ -1408,7 +1415,7 @@ export function GarminAccountModal({
                   }
                 }}
                 className="px-4 py-2 rounded-xl text-xs font-semibold flex items-center gap-1.5 cursor-pointer carbon-press disabled:opacity-50"
-                style={{ background: "var(--secondary)", color: "#082016" }}
+                style={{ background: "var(--primary)", color: "var(--on-primary)" }}
               >
                 {aiSaving ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Check className="w-3.5 h-3.5" />}
                 <span>{tr(resolvedLang, "保存配置", "Save Settings")}</span>

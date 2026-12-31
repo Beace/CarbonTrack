@@ -1038,6 +1038,8 @@ pub fn synthesize_demo_trend(
         "trainingLoad" => ("负荷", "7日短期负荷", Some("长期慢性负荷"), snapshot.training_status.seven_day_load as f64, 85.0),
         "spo2" => ("%", "平均血氧", None, snapshot.spo2_respiration.average_spo2 as f64, 1.4),
         "hydration" => ("ml", "每日饮水", Some("目标饮水"), snapshot.hydration.intake_ml.max(1800) as f64, 480.0),
+        "hrv" => ("ms", "夜间 HRV", None, snapshot.hrv.last_night_avg_ms.max(42) as f64, 6.5),
+        "runDistance" => ("km", "跑步里程", None, 4.2, 4.2),
         _ => ("", "指标数值", None, 60.0, 8.0),
     };
 
@@ -1086,7 +1088,7 @@ pub fn synthesize_demo_trend(
             } else if metric == "sleep" || metric == "bodyBattery" {
                 prim = prim.clamp(45.0, 99.0);
             }
-            let rounded = if metric == "weight" || metric == "fitnessAge" {
+            let rounded = if metric == "weight" || metric == "fitnessAge" || metric == "runDistance" {
                 (prim * 10.0).round() / 10.0
             } else {
                 prim.round()
@@ -1316,7 +1318,8 @@ pub fn summarize_trend_dataset(
     } else {
         vals.iter().copied().fold(f64::INFINITY, f64::min)
     };
-    let is_decimal = metric == "weight" || metric == "fitnessAge" || metric == "sleep";
+    let is_decimal =
+        metric == "weight" || metric == "fitnessAge" || metric == "sleep" || metric == "runDistance";
     let fmt = |v: f64| -> String {
         if vals.is_empty() {
             return "--".into();
@@ -1328,9 +1331,41 @@ pub fn summarize_trend_dataset(
         }
     };
 
+    if metric == "runDistance" {
+        let total_km: f64 = vals.iter().sum();
+        let active_slots = vals.iter().filter(|&&v| v > 0.05).count();
+        let is_weekly = matches!(range, "3M" | "6M" | "1Y");
+        return MetricTrendDataset {
+            metric: metric.to_string(),
+            range: range.to_string(),
+            selected_year,
+            is_historical_year,
+            primary_legend: primary_legend.to_string(),
+            secondary_legend: secondary_legend.map(|s| s.to_string()),
+            unit: unit.to_string(),
+            average_label: "累计跑量".into(),
+            average_value: format!("{total_km:.1} {unit}"),
+            high_label: if is_weekly { "单周最高".into() } else { "单日最高".into() },
+            high_value: fmt(hi),
+            low_label: if is_weekly { "周均跑量".into() } else { "日均跑量".into() },
+            low_value: fmt(avg),
+            extra_label: if is_weekly { "跑步周数".into() } else { "跑步天数".into() },
+            extra_value: if is_weekly {
+                format!("{active_slots} / {total_days} 周")
+            } else {
+                format!("{active_slots} / {total_days} 天")
+            },
+            valid_days,
+            total_days,
+            is_demo_fallback: false,
+            points,
+        };
+    }
+
     let (avg_lbl, hi_lbl, lo_lbl) = match (metric, range == "1D") {
         ("heartRate", false) => ("静息心率均值", "静息心率最高", "静息心率最低"),
         ("heartRate", true) => ("今日心率均值", "今日最高心率", "今日最低心率"),
+        ("hrv", _) => ("HRV 均值", "最高夜间 HRV", "最低夜间 HRV"),
         ("bodyBattery", _) => ("电量均值", "区间最高电量", "区间最低电量"),
         ("stress", _) => ("平均压力", "压力最高值", "压力最低值"),
         ("steps", _) => ("日均步数", "单日最高步数", "单日最低步数"),

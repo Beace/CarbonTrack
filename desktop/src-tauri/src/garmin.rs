@@ -3750,7 +3750,7 @@ pub async fn fetch_metric_history_live(
     range: &str,
     selected_year: Option<i32>,
 ) -> Result<MetricTrendDataset, String> {
-    if range == "1D" {
+    if range == "1D" && metric != "hrv" && metric != "runDistance" {
         if let Some(live_1d) = build_live_intraday_trend(metric, snapshot) {
             return Ok(live_1d);
         }
@@ -3803,6 +3803,232 @@ pub async fn fetch_metric_history_live(
         };
         (today - Duration::days(days), today)
     };
+
+    // Dedicated 1-shot bulk HRV range query (`/hrv-service/hrv/daily/{start}/{end}`)
+    if metric == "hrv" {
+        let eff_start = if range == "1D" { today - Duration::days(6) } else { start_date };
+        let start_s = eff_start.format("%Y-%m-%d").to_string();
+        let end_s = end_date.format("%Y-%m-%d").to_string();
+        let mut hrv_map: HashMap<String, (f64, Option<f64>)> = HashMap::new();
+        let hrv_path = format!("/hrv-service/hrv/daily/{start_s}/{end_s}");
+        if let Some(hrv_json) = get_json_opt(client, &gateway, &token, &hrv_path).await {
+            if let Some(arr) = hrv_json.get("hrvSummaries").and_then(|v| v.as_array()) {
+                for item in arr {
+                    if let (Some(dt), Some(val)) = (
+                        j_str(item.get("calendarDate")),
+                        j_f64(item.get("lastNightAvg")).or_else(|| j_f64(item.get("weeklyAvg"))),
+                    ) {
+                        if val > 0.0 {
+                            let wk_avg = j_f64(item.get("weeklyAvg")).filter(|&w| w > 0.0);
+                            hrv_map.insert(dt, (val.round(), wk_avg.map(|w| w.round())));
+                        }
+                    }
+                }
+            }
+        }
+        // Fallback to cached snapshot daily_points for recent 7D/1M if live bulk call returned empty
+        if hrv_map.is_empty() && !snapshot.hrv.daily_points.is_empty() {
+            let n = snapshot.hrv.daily_points.len();
+            for (idx, pt) in snapshot.hrv.daily_points.iter().enumerate() {
+                if pt.value > 0.0 {
+                    let dt = (today - Duration::days((n - 1 - idx) as i64))
+                        .format("%Y-%m-%d")
+                        .to_string();
+                    hrv_map.insert(dt, (pt.value.round(), None));
+                }
+            }
+        }
+        let total_span = (end_date - eff_start).num_days().max(1);
+        let max_samples: usize = match range {
+            "1D" | "7D" => 7,
+            "1M" => 30,
+            "3M" => 46,
+            "6M" => 60,
+            "1Y" => 53,
+            _ => 30,
+        };
+        let sample_count = (total_span as usize + 1).min(max_samples);
+        let mut hrv_pts = Vec::with_capacity(sample_count);
+        let mut seen = std::collections::HashSet::new();
+        for i in 0..sample_count {
+            let offset = (i as i64) * total_span / ((sample_count - 1).max(1) as i64);
+            let dt = (eff_start + Duration::days(offset)).format("%Y-%m-%d").to_string();
+            if !seen.insert(dt.clone()) {
+                continue;
+            }
+            let lbl = if range == "1Y" {
+                dt.get(2..7).unwrap_or(&dt).replace('-', "/")
+            } else {
+                dt.get(5..10).unwrap_or(&dt).replace('-', "/")
+            };
+            if let Some((val, wk_avg)) = hrv_map.get(&dt).copied() {
+                hrv_pts.push(MetricTrendPoint {
+                    id: dt.clone(),
+                    date_label: lbl,
+                    primary_value: val,
+                    secondary_value: wk_avg,
+                    goal_value: None,
+                    summary_text: format!("{dt} · {} ms", val.round() as i64),
+                    is_missing: false,
+                });
+            } else {
+                hrv_pts.push(MetricTrendPoint {
+                    id: dt.clone(),
+                    date_label: lbl,
+                    primary_value: 0.0,
+                    secondary_value: None,
+                    goal_value: None,
+                    summary_text: format!("{dt} · 未同步"),
+                    is_missing: true,
+                });
+            }
+        }
+        if let Some(first_v) = hrv_pts.iter().position(|p| !p.is_missing) {
+            if let Some(last_v) = hrv_pts.iter().rposition(|p| !p.is_missing) {
+                hrv_pts = hrv_pts[first_v..=last_v].to_vec();
+            }
+        } else {
+            hrv_pts.clear();
+        }
+        let ds = summarize_trend_dataset(
+            metric,
+            range,
+            selected_year,
+            is_historical_year,
+            "ms",
+            "夜间 HRV",
+            None,
+            hrv_pts,
+        );
+        if is_historical_year {
+            cache.datasets.insert(cache_key, ds.clone());
+        }
+        return Ok(ds);
+    }
+
+    // Dedicated real running distance query (daily km for 1D/7D/1M, weekly km for 3M/6M/1Y)
+    if metric == "runDistance" {
+        let eff_start = if range == "1D" { today } else { start_date };
+        let start_s = eff_start.format("%Y-%m-%d").to_string();
+        let end_s = end_date.format("%Y-%m-%d").to_string();
+        let mut km_by_date: HashMap<String, f64> = HashMap::new();
+        let mut seen_act_ids: std::collections::HashSet<String> = std::collections::HashSet::new();
+
+        // Seed from snapshot.activities first
+        for act in &snapshot.activities {
+            if act.category == "run" && act.iso_date >= start_s && act.iso_date <= end_s {
+                seen_act_ids.insert(act.id.clone());
+                *km_by_date.entry(act.iso_date.clone()).or_insert(0.0) += act.distance_km.max(0.0);
+            }
+        }
+        // Supplement with Garmin activity search across the requested date window
+        let act_path = format!(
+            "/activitylist-service/activities/search/activities?startDate={start_s}&endDate={end_s}&limit=200"
+        );
+        if let Some(arr) = get_json_opt(client, &gateway, &token, &act_path)
+            .await
+            .and_then(|v| v.as_array().cloned())
+        {
+            for item in arr {
+                let aid = item
+                    .get("activityId")
+                    .and_then(|v| v.as_i64())
+                    .map(|n| n.to_string())
+                    .or_else(|| j_str(item.get("activityId")))
+                    .unwrap_or_default();
+                if !aid.is_empty() && seen_act_ids.contains(&aid) {
+                    continue;
+                }
+                let type_key = item
+                    .get("activityType")
+                    .and_then(|t| j_str(t.get("typeKey")))
+                    .unwrap_or_default()
+                    .to_lowercase();
+                let is_run = type_key.contains("run") || type_key.contains("track") || type_key.contains("trail");
+                if !is_run {
+                    continue;
+                }
+                let dt = j_str(item.get("startTimeLocal"))
+                    .or_else(|| j_str(item.get("startTimeGMT")))
+                    .and_then(|s| s.get(0..10).map(|d| d.to_string()))
+                    .unwrap_or_default();
+                let dist_km = j_f64(item.get("distance")).unwrap_or(0.0) / 1000.0;
+                if dt.len() == 10 && dt >= start_s && dt <= end_s && dist_km > 0.0 {
+                    if !aid.is_empty() {
+                        seen_act_ids.insert(aid);
+                    }
+                    *km_by_date.entry(dt).or_insert(0.0) += dist_km;
+                }
+            }
+        }
+
+        let is_weekly = matches!(range, "3M" | "6M" | "1Y");
+        let mut run_pts: Vec<MetricTrendPoint> = Vec::new();
+        if is_weekly {
+            let mut cur = eff_start;
+            while cur <= end_date {
+                let bucket_end = (cur + Duration::days(6)).min(end_date);
+                let mut sum_km = 0.0;
+                let mut d = cur;
+                while d <= bucket_end {
+                    let ds_str = d.format("%Y-%m-%d").to_string();
+                    if let Some(km) = km_by_date.get(&ds_str) {
+                        sum_km += km;
+                    }
+                    d += Duration::days(1);
+                }
+                let rounded = (sum_km * 10.0).round() / 10.0;
+                let lbl = if range == "1Y" {
+                    cur.format("%y/%m").to_string()
+                } else {
+                    cur.format("%m/%d").to_string()
+                };
+                let id_s = cur.format("%Y-%m-%d").to_string();
+                run_pts.push(MetricTrendPoint {
+                    id: id_s.clone(),
+                    date_label: lbl,
+                    primary_value: rounded,
+                    secondary_value: None,
+                    goal_value: None,
+                    summary_text: format!("{id_s} 周 · {rounded:.1} km"),
+                    is_missing: false,
+                });
+                cur += Duration::days(7);
+            }
+        } else {
+            let mut d = eff_start;
+            while d <= end_date {
+                let dt = d.format("%Y-%m-%d").to_string();
+                let km = km_by_date.get(&dt).copied().unwrap_or(0.0);
+                let rounded = (km * 10.0).round() / 10.0;
+                let lbl = d.format("%m/%d").to_string();
+                run_pts.push(MetricTrendPoint {
+                    id: dt.clone(),
+                    date_label: lbl,
+                    primary_value: rounded,
+                    secondary_value: None,
+                    goal_value: None,
+                    summary_text: format!("{dt} · {rounded:.1} km"),
+                    is_missing: false,
+                });
+                d += Duration::days(1);
+            }
+        }
+        let ds = summarize_trend_dataset(
+            metric,
+            range,
+            selected_year,
+            is_historical_year,
+            "km",
+            if is_weekly { "周跑步里程" } else { "每日跑量" },
+            None,
+            run_pts,
+        );
+        if is_historical_year {
+            cache.datasets.insert(cache_key, ds.clone());
+        }
+        return Ok(ds);
+    }
 
     // Dedicated 1-shot bulk weight range query
     if metric == "weight" {
@@ -3871,10 +4097,12 @@ pub async fn fetch_metric_history_live(
     dates.dedup();
 
     // Fetch missing `usersummary/daily` entries in bounded concurrent waves of 10
+    // Always re-fetch today so intraday steps / resting HR / stress never go stale!
+    let today_str = today.format("%Y-%m-%d").to_string();
     if !d_name.is_empty() {
         let missing: Vec<String> = dates
             .iter()
-            .filter(|d| !cache.daily_summaries.contains_key(*d))
+            .filter(|d| **d == today_str || !cache.daily_summaries.contains_key(*d))
             .cloned()
             .collect();
         let encoded_dn = oauth_percent_encode(&d_name);
@@ -3907,7 +4135,7 @@ pub async fn fetch_metric_history_live(
         } else {
             c_date.get(5..10).unwrap_or(c_date).replace('-', "/")
         };
-        let extracted: Option<(f64, Option<f64>, Option<f64>, &str)> = cache
+        let mut extracted: Option<(f64, Option<f64>, Option<f64>, &str)> = cache
             .daily_summaries
             .get(c_date)
             .and_then(|row| match metric {
@@ -3942,6 +4170,27 @@ pub async fn fetch_metric_history_live(
                     .map(|v| (v.round(), Some(snapshot.hydration.goal_ml as f64), Some(snapshot.hydration.goal_ml as f64), "ml")),
                 _ => None,
             });
+        // Keep recent 7D steps & today's live biometrics 100% consistent with live snapshot
+        if metric == "steps" {
+            if let Some(day_rec) = snapshot.steps.recent_week_days.iter().find(|d| d.id == *c_date) {
+                let goal = day_rec.goal.max(1000) as f64;
+                let live_steps = if *c_date == today_str {
+                    (day_rec.steps.max(snapshot.steps.total_steps)) as f64
+                } else {
+                    day_rec.steps as f64
+                };
+                if extracted.is_none() || *c_date == today_str {
+                    extracted = Some((live_steps, Some(goal), Some(goal), "步"));
+                }
+            }
+        } else if metric == "heartRate" && *c_date == today_str && extracted.is_none() && snapshot.heart_rate.resting_bpm > 25 {
+            extracted = Some((
+                snapshot.heart_rate.resting_bpm as f64,
+                Some(snapshot.heart_rate.peak_bpm as f64).filter(|&m| m > 40.0),
+                None,
+                "bpm",
+            ));
+        }
         if let Some((prim, sec, goal, unit)) = extracted {
             valid_count += 1;
             points.push(MetricTrendPoint {
@@ -4162,5 +4411,64 @@ mod tests {
         assert_eq!(ds.average_value, "52 bpm");
         assert_eq!(ds.low_value, "50 bpm");
         assert_eq!(ds.high_value, "54 bpm");
+    }
+
+    #[test]
+    fn test_hrv_and_run_distance_trend_summaries() {
+        let hrv_pts = vec![
+            MetricTrendPoint {
+                id: "2026-12-29".into(),
+                date_label: "12/29".into(),
+                primary_value: 39.0,
+                secondary_value: None,
+                goal_value: None,
+                summary_text: "39 ms".into(),
+                is_missing: false,
+            },
+            MetricTrendPoint {
+                id: "2026-12-30".into(),
+                date_label: "12/30".into(),
+                primary_value: 43.0,
+                secondary_value: None,
+                goal_value: None,
+                summary_text: "43 ms".into(),
+                is_missing: false,
+            },
+        ];
+        let hrv_ds = crate::demo::summarize_trend_dataset(
+            "hrv", "7D", None, false, "ms", "夜间 HRV", None, hrv_pts,
+        );
+        assert_eq!(hrv_ds.unit, "ms");
+        assert_eq!(hrv_ds.average_label, "HRV 均值");
+        assert_eq!(hrv_ds.average_value, "41 ms");
+
+        let run_pts = vec![
+            MetricTrendPoint {
+                id: "2026-12-27".into(),
+                date_label: "12/27".into(),
+                primary_value: 11.2,
+                secondary_value: None,
+                goal_value: None,
+                summary_text: "11.2 km".into(),
+                is_missing: false,
+            },
+            MetricTrendPoint {
+                id: "2026-12-28".into(),
+                date_label: "12/28".into(),
+                primary_value: 0.0,
+                secondary_value: None,
+                goal_value: None,
+                summary_text: "0.0 km".into(),
+                is_missing: false,
+            },
+        ];
+        let run_ds = crate::demo::summarize_trend_dataset(
+            "runDistance", "7D", None, false, "km", "每日跑量", None, run_pts,
+        );
+        assert_eq!(run_ds.unit, "km");
+        assert_eq!(run_ds.average_label, "累计跑量");
+        assert_eq!(run_ds.average_value, "11.2 km");
+        assert_eq!(run_ds.high_value, "11.2 km");
+        assert_eq!(run_ds.extra_value, "1 / 2 天");
     }
 }

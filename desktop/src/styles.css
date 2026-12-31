@@ -27,11 +27,11 @@
   --card-shadow: 0 8px 24px rgba(0, 0, 0, 0.24);
   --card-hover-shadow: 0 14px 32px rgba(0, 0, 0, 0.36);
 
-  /* Apple NSVisualEffectView / UltraThinMaterial Translucent Frosted Glass */
-  --modal-scrim-bg: rgba(14, 16, 24, 0.24);
-  --modal-scrim-filter: blur(18px) saturate(190%) brightness(0.92);
-  --auth-scrim-bg: rgba(10, 12, 18, 0.34);
-  --auth-scrim-filter: blur(22px) saturate(185%) brightness(0.86);
+  /* Crisp Apple Ultra-Thin Frosted Glass (single-pass blur keeps background legible) */
+  --modal-scrim-bg: rgba(10, 12, 18, 0.28);
+  --modal-scrim-filter: blur(6px) saturate(140%);
+  --auth-scrim-bg: rgba(10, 12, 18, 0.36);
+  --auth-scrim-filter: blur(8px) saturate(145%);
   --glass-modal-bg: linear-gradient(180deg, rgba(34, 36, 46, 0.76) 0%, rgba(22, 23, 30, 0.82) 100%);
   --glass-modal-border: rgba(255, 255, 255, 0.15);
   --glass-modal-shadow:
@@ -74,11 +74,11 @@
   --card-shadow: 0 6px 20px rgba(18, 24, 38, 0.055);
   --card-hover-shadow: 0 12px 28px rgba(18, 24, 38, 0.095);
 
-  /* Apple Light-Mode Frosted Glass Sheet Material */
-  --modal-scrim-bg: rgba(232, 238, 248, 0.32);
-  --modal-scrim-filter: blur(18px) saturate(185%);
-  --auth-scrim-bg: rgba(16, 20, 30, 0.42);
-  --auth-scrim-filter: blur(22px) saturate(180%);
+  /* Crisp Apple Light-Mode Ultra-Thin Frosted Glass */
+  --modal-scrim-bg: rgba(226, 233, 246, 0.26);
+  --modal-scrim-filter: blur(6px) saturate(135%);
+  --auth-scrim-bg: rgba(18, 22, 34, 0.36);
+  --auth-scrim-filter: blur(8px) saturate(140%);
   --glass-modal-bg: linear-gradient(180deg, rgba(255, 255, 255, 0.78) 0%, rgba(246, 249, 255, 0.84) 100%);
   --glass-modal-border: rgba(15, 23, 42, 0.11);
   --glass-modal-shadow:
@@ -118,6 +118,40 @@ body,
   font-variant-numeric: tabular-nums;
 }
 
+/* Self-hosted SIL OFL Motorsport Display Font (100% offline in Tauri bundle) */
+@font-face {
+  font-family: "Chakra Petch";
+  font-style: italic;
+  font-weight: 700;
+  font-display: swap;
+  src: url("/fonts/ChakraPetch-BoldItalic.woff2") format("woff2");
+}
+
+/* Motorsport Forged-Titanium to Ignition-Red Wordmark */
+.brand-wordmark {
+  font-family: "Chakra Petch", -apple-system, BlinkMacSystemFont, "SF Pro Display", sans-serif;
+  font-weight: 700;
+  font-style: italic;
+  letter-spacing: 0.02em;
+  line-height: 1.1;
+  padding-right: 4px;
+  background: linear-gradient(108deg, #ffffff 0%, #e5e7ef 38%, #ff7866 68%, #ff3b28 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  -webkit-text-fill-color: transparent;
+  color: transparent;
+  filter: drop-shadow(0 1px 8px rgba(255, 68, 46, 0.24));
+}
+
+[data-theme="light"] .brand-wordmark {
+  background: linear-gradient(108deg, #13151a 0%, #2c3140 40%, #e0281e 72%, #b50b0b 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  -webkit-text-fill-color: transparent;
+  color: transparent;
+  filter: drop-shadow(0 1px 6px rgba(217, 30, 24, 0.14));
+}
+
 .carbon-card {
   background: linear-gradient(180deg, var(--surface-grad-top) 0%, var(--surface-grad-bot) 100%);
   border: 1px solid var(--outline);
@@ -135,41 +169,38 @@ body,
   will-change: transform, opacity;
 }
 
-/* Background Workspace Shell Depth Push & Vibrant Optical Blur when Any Modal is Active (`apple-design` §12) */
+/* Background Workspace Shell Subtle Depth Push when Any Modal is Active (no double-blur!) */
 .apple-bg-shell {
-  transition:
-    filter 210ms var(--ease-out),
-    transform 230ms var(--ease-out);
+  transition: transform 220ms var(--ease-out);
   transform-origin: center center;
 }
 
 .apple-bg-shell-frosted {
-  filter: blur(13px) saturate(165%);
-  transform: scale(0.992);
+  transform: scale(0.994);
 }
 
 .apple-modal-scrim {
-  background: rgba(14, 16, 24, 0.24);
-  -webkit-backdrop-filter: blur(16px) saturate(180%);
-  backdrop-filter: blur(16px) saturate(180%);
+  background: rgba(10, 12, 18, 0.28);
+  -webkit-backdrop-filter: blur(6px) saturate(140%);
+  backdrop-filter: blur(6px) saturate(140%);
 }
 
 [data-theme="light"] .apple-modal-scrim {
-  background: rgba(226, 233, 246, 0.32);
-  -webkit-backdrop-filter: blur(16px) saturate(175%);
-  backdrop-filter: blur(16px) saturate(175%);
+  background: rgba(226, 233, 246, 0.26);
+  -webkit-backdrop-filter: blur(6px) saturate(135%);
+  backdrop-filter: blur(6px) saturate(135%);
 }
 
 .apple-auth-scrim {
-  background: rgba(10, 12, 18, 0.34);
-  -webkit-backdrop-filter: blur(20px) saturate(180%);
-  backdrop-filter: blur(20px) saturate(180%);
+  background: rgba(10, 12, 18, 0.36);
+  -webkit-backdrop-filter: blur(8px) saturate(145%);
+  backdrop-filter: blur(8px) saturate(145%);
 }
 
 [data-theme="light"] .apple-auth-scrim {
-  background: rgba(18, 22, 34, 0.42);
-  -webkit-backdrop-filter: blur(20px) saturate(175%);
-  backdrop-filter: blur(20px) saturate(175%);
+  background: rgba(18, 22, 34, 0.36);
+  -webkit-backdrop-filter: blur(8px) saturate(140%);
+  backdrop-filter: blur(8px) saturate(140%);
 }
 
 .apple-glass-modal {
@@ -435,6 +466,33 @@ body,
 
 .ble-beacon-ring {
   animation: bleBeaconRing 1.35s cubic-bezier(0.23, 1, 0.32, 1) infinite;
+}
+
+/* Hold-Command Floating Shortcut Keycap Overlay (zero layout shift) */
+@keyframes cmdKeycapIn {
+  from {
+    opacity: 0;
+    transform: scale(0.92);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+.cmd-keycap-overlay {
+  animation: cmdKeycapIn 130ms var(--ease-out) both;
+  background: var(--surface-highest);
+  border: 1px solid var(--outline-hover);
+  color: var(--text-main);
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.32);
+}
+
+[data-theme="light"] .cmd-keycap-overlay {
+  background: #ffffff;
+  border-color: rgba(15, 23, 42, 0.16);
+  color: #13151a;
+  box-shadow: 0 4px 12px rgba(15, 23, 42, 0.12);
 }
 
 @media (prefers-reduced-motion: reduce) {
