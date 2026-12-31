@@ -519,6 +519,7 @@ export function MiniSplineSparkline({
   fillContainer = false,
   restingBpm,
   showExtrema = false,
+  meanPrefix = "均",
 }: {
   series: number[];
   color?: string;
@@ -527,6 +528,7 @@ export function MiniSplineSparkline({
   fillContainer?: boolean;
   restingBpm?: number;
   showExtrema?: boolean;
+  meanPrefix?: string;
 }) {
   const { ref, w, h } = useMeasuredSize(240, fillContainer ? 116 : height);
   const uid = useId().replace(/:/g, "");
@@ -580,7 +582,7 @@ export function MiniSplineSparkline({
   }
 
   const meanY = mapY(meanVal);
-  const meanBadgeText = `均 ${Math.round(meanVal)}`;
+  const meanBadgeText = `${meanPrefix} ${Math.round(meanVal)}`;
 
   const pointLabels = useMemo(() => {
     const occ: LabelBox[] = fillContainer
@@ -2014,11 +2016,13 @@ export function HrvCorridorChart({
   points,
   height = 164,
   fillContainer = false,
+  meanPrefix = "均值",
 }: {
   points: HrvBaselinePoint[];
   xAxisTickOverride?: string[];
   height?: number;
   fillContainer?: boolean;
+  meanPrefix?: string;
 }) {
   const [hoverIdx, setHoverIdx] = useState<number | null>(null);
   const { ref, w: W, h: measuredH } = useMeasuredSize(620, height);
@@ -2064,7 +2068,7 @@ export function HrvCorridorChart({
     [safe]
   );
   const hrvMeanY = mapY(hrvMean);
-  const hrvMeanText = `均值 ${Math.round(hrvMean)} ms`;
+  const hrvMeanText = `${meanPrefix} ${Math.round(hrvMean)} ms`;
 
   const upperPts: Point2D[] = safe.map((p, i) => ({ x: mapX(i), y: mapY(p.baselineHigh) }));
   const lowerPts: Point2D[] = safe.map((p, i) => ({ x: mapX(i), y: mapY(p.baselineLow) }));

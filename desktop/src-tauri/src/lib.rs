@@ -15,7 +15,9 @@ use std::fs;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
-use tauri::menu::{Menu, MenuItem, MenuItemKind, PredefinedMenuItem};
+use tauri::menu::Menu;
+#[cfg(target_os = "macos")]
+use tauri::menu::{MenuItem, MenuItemKind, PredefinedMenuItem};
 use tauri::{AppHandle, Emitter, Manager, State, WebviewUrl, WebviewWindowBuilder};
 use tokio::sync::Mutex;
 
@@ -867,7 +869,23 @@ async fn open_agent_storage_folder(state: State<'_, Arc<AppState>>) -> Result<St
     {
         let _ = std::process::Command::new("open").arg(&target).spawn();
     }
+    #[cfg(target_os = "windows")]
+    {
+        let _ = std::process::Command::new("explorer").arg(&target).spawn();
+    }
+    #[cfg(target_os = "linux")]
+    {
+        let _ = std::process::Command::new("xdg-open").arg(&target).spawn();
+    }
     Ok(status.active_dir)
+}
+
+#[tauri::command]
+fn get_capture_lang() -> Option<String> {
+    std::env::var("CARBONTRACK_CAPTURE_LANG")
+        .ok()
+        .map(|s| s.trim().to_lowercase())
+        .filter(|s| s == "en" || s == "zh")
 }
 
 #[tauri::command]
@@ -1106,6 +1124,7 @@ pub fn run() {
             rename_activity,
             save_binary_or_text_file,
             get_capture_config,
+            get_capture_lang,
             capture_native_webview_png,
             exit_after_capture,
             get_agent_config,

@@ -1,0 +1,16 @@
+name: Desktop PC Release (Tauri v2)
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  desktop-release:
+    uses: ./.github/workflows/desktop-ci.yml
+    permissions:
+      contents: write

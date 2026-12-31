@@ -326,7 +326,7 @@ export function MyDayV2({
                       {localizeText(featuredPlan.title, lang)}
                     </div>
                     <div className="text-[11px] mt-0.5 truncate" style={{ color: "var(--text-sub)" }}>
-                      {featuredPlan.summary}
+                      {localizeText(featuredPlan.summary, lang)}
                     </div>
                   </div>
                   <div className="mono text-[16px] font-bold shrink-0" style={{ color: "var(--text-main)" }}>
@@ -415,6 +415,7 @@ export function MyDayV2({
                 fillContainer={true}
                 restingBpm={snapshot.heartRate.restingBpm}
                 showExtrema={true}
+                meanPrefix={tr(lang, "均", "Avg")}
               />
             </div>
 
@@ -467,6 +468,7 @@ export function MyDayV2({
                 color="var(--secondary)"
                 fillContainer={true}
                 showExtrema={false}
+                meanPrefix={tr(lang, "均", "Avg")}
               />
             </div>
 
