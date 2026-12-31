@@ -2,7 +2,6 @@ import React, { useMemo } from "react";
 import {
   Activity,
   ArrowRight,
-  Bluetooth,
   Calendar,
   Check,
   Edit3,
@@ -26,6 +25,7 @@ import { localizeText, metricTitle, tr } from "../i18n";
 import {
   CenteredStepsRing,
   ExpandChartButton,
+  LiveHeartRateOscilloscope,
   MiniSplineSparkline,
   ReadinessRadialGauge,
   SleepHypnogramChart,
@@ -55,7 +55,6 @@ export function MyDayV2({
   onSelectActivity,
   onOpenCalendarHub,
   bleHr,
-  onToggleBleHr,
 }: {
   snapshot: TelemetrySnapshot;
   lang: ResolvedLanguage;
@@ -80,7 +79,6 @@ export function MyDayV2({
   onSelectActivity: (activityId: string) => void;
   onOpenCalendarHub: () => void;
   bleHr?: BleHrStatus | null;
-  onToggleBleHr?: () => void;
 }) {
   const now = new Date();
   const todayIso = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(
@@ -374,17 +372,10 @@ export function MyDayV2({
 
         {/* ==================== ROW 2: 3 EQUAL INTRADAY CURVE / TIMELINE CARDS ==================== */}
         <section className="grid grid-cols-3 gap-3.5 min-h-0">
-          {/* Col 1: Heart Rate 4h Curve (upgrades smoothly to 1Hz BLE Live Stream when watch broadcasts 0x180D) */}
+          {/* Col 1: Heart Rate 4h Curve (upgrades smoothly to 60fps 1Hz BLE Live Oscilloscope when watch broadcasts 0x180D) */}
           {(() => {
             const isBleLive = Boolean(bleHr?.isStreaming && bleHr.liveBpm != null);
-            const isBleScanning = Boolean(bleHr?.isListening && !isBleLive);
             const liveSeries = bleHr?.recentSeries ?? [];
-            const useLiveSeries = isBleLive && liveSeries.length >= 2;
-            const displaySeries = useLiveSeries
-              ? liveSeries
-              : snapshot.heartRate.lastFourHoursSeries.length >= 2
-              ? snapshot.heartRate.lastFourHoursSeries
-              : snapshot.heartRate.series;
 
             return (
               <div
@@ -400,51 +391,23 @@ export function MyDayV2({
                     />
                     {metricTitle("heartRate", lang)}
                   </span>
-                  <div className="flex items-center gap-1.5">
-                    {onToggleBleHr && (
-                      <button
-                        type="button"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          onToggleBleHr();
-                        }}
-                        title={
-                          isBleLive
-                            ? tr(lang, "1Hz 蓝牙心率实时直连中 · 点击停止", "1Hz BLE Live HR active · Click to stop")
-                            : isBleScanning
-                            ? tr(lang, "正在监听手表「心率推送」(0x180D) · 点击停止", "Listening for watch HR Broadcast (0x180D) · Click to stop")
-                            : tr(lang, "开启 1Hz 蓝牙实时心率接收 (BLE 0x180D)", "Start 1Hz BLE Live Heart Rate (0x180D)")
-                        }
-                        className="px-2 py-0.5 rounded-full text-[10px] mono font-semibold flex items-center gap-1 cursor-pointer border carbon-press"
+                  <div className="flex items-center gap-2">
+                    {isBleLive ? (
+                      <span
+                        className="px-2 py-0.5 rounded-full text-[10px] mono font-semibold flex items-center gap-1.5 border"
                         style={{
-                          background: isBleLive
-                            ? "rgba(255, 85, 65, 0.14)"
-                            : isBleScanning
-                            ? "rgba(61, 214, 156, 0.12)"
-                            : "var(--surface-hi)",
-                          borderColor: isBleLive
-                            ? "rgba(255, 85, 65, 0.42)"
-                            : isBleScanning
-                            ? "rgba(61, 214, 156, 0.34)"
-                            : "var(--outline)",
-                          color: isBleLive
-                            ? "var(--hr)"
-                            : isBleScanning
-                            ? "var(--secondary)"
-                            : "var(--text-muted)",
+                          background: "rgba(255, 85, 65, 0.12)",
+                          borderColor: "rgba(255, 85, 65, 0.36)",
+                          color: "var(--hr)",
                         }}
                       >
-                        <Bluetooth className="w-2.5 h-2.5" />
-                        <span>
-                          {isBleLive
-                            ? `1Hz · ${bleHr?.deviceName || "BLE"}`
-                            : isBleScanning
-                            ? tr(lang, "监听中…", "Scan…")
-                            : "BLE"}
-                        </span>
-                      </button>
-                    )}
-                    {!isBleLive && (
+                        <span
+                          className="w-1.5 h-1.5 rounded-full animate-pulse"
+                          style={{ background: "var(--hr)" }}
+                        />
+                        <span>1Hz LIVE</span>
+                      </span>
+                    ) : (
                       <span className="mono text-[11px]" style={{ color: "var(--text-muted)" }}>
                         {tr(lang, `近4h最新 ${snapshot.heartRate.currentBpm}`, `Now ${snapshot.heartRate.currentBpm}`)}
                       </span>
@@ -484,26 +447,43 @@ export function MyDayV2({
                 </div>
 
                 <div className="flex-1 min-h-[82px]">
-                  <MiniSplineSparkline
-                    series={displaySeries}
-                    color="var(--hr)"
-                    fillContainer={true}
-                    restingBpm={snapshot.heartRate.restingBpm}
-                    showExtrema={true}
-                    meanPrefix={tr(lang, "均", "Avg")}
-                  />
+                  {isBleLive && liveSeries.length >= 1 ? (
+                    <LiveHeartRateOscilloscope
+                      series={liveSeries}
+                      sampleSeq={bleHr?.sampleSeq ?? liveSeries.length}
+                      color="var(--hr)"
+                      restingBpm={snapshot.heartRate.restingBpm}
+                      meanPrefix={tr(lang, "均", "Avg")}
+                      windowSlots={45}
+                    />
+                  ) : (
+                    <MiniSplineSparkline
+                      series={
+                        snapshot.heartRate.lastFourHoursSeries.length >= 2
+                          ? snapshot.heartRate.lastFourHoursSeries
+                          : snapshot.heartRate.series
+                      }
+                      color="var(--hr)"
+                      fillContainer={true}
+                      restingBpm={snapshot.heartRate.restingBpm}
+                      showExtrema={true}
+                      meanPrefix={tr(lang, "均", "Avg")}
+                    />
+                  )}
                 </div>
 
                 <div className="flex justify-between text-[10.5px] mono shrink-0" style={{ color: "var(--text-muted)" }}>
                   <span>
-                    {useLiveSeries
-                      ? tr(lang, `BLE 0x180D 实时流 (${liveSeries.length}s)`, `BLE 0x180D Live (${liveSeries.length}s)`)
+                    {isBleLive
+                      ? tr(
+                          lang,
+                          `BLE 0x180D 实时延展 (${Math.min(45, liveSeries.length)}s)`,
+                          `BLE 0x180D Live (${Math.min(45, liveSeries.length)}s)`
+                        )
                       : tr(lang, "过去 4 小时", "Past 4 Hours")}
                   </span>
                   <span>
-                    {isBleLive
-                      ? tr(lang, `今日峰值 ${snapshot.heartRate.peakBpm} bpm`, `Peak ${snapshot.heartRate.peakBpm} bpm`)
-                      : tr(lang, `峰值 ${snapshot.heartRate.peakBpm} bpm`, `Peak ${snapshot.heartRate.peakBpm} bpm`)}
+                    {tr(lang, `峰值 ${snapshot.heartRate.peakBpm} bpm`, `Peak ${snapshot.heartRate.peakBpm} bpm`)}
                   </span>
                 </div>
               </div>

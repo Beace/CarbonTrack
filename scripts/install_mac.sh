@@ -40,7 +40,22 @@ cp -R "${BUILT_APP}" "${APP_DEST}"
 xattr -cr "${APP_DEST}" 2>/dev/null || true
 
 echo "==> [4/5] 编译并嵌入 macOS 原生 WidgetKit 小组件扩展与实时刷新桥接..."
-"${DESKTOP_DIR}/macos-widgets/build_widgets.sh" "${APP_DEST}" "-"
+# Auto-pick a stable local Apple Development / Developer ID cert so macOS TCC remembers
+# Bluetooth permission across rebuilds (fallback to ad-hoc "-" when no local cert exists).
+SIGN_IDENTITY="${CARBONTRACK_SIGN_IDENTITY:-}"
+if [[ -z "${SIGN_IDENTITY}" ]]; then
+  SIGN_IDENTITY="$(security find-identity -v -p codesigning 2>/dev/null \
+    | sed -nE 's/.*"((Developer ID Application|Apple Development):[^"]+)".*/\1/p' \
+    | head -n 1 || true)"
+fi
+if [[ -z "${SIGN_IDENTITY}" ]]; then
+  SIGN_IDENTITY="-"
+  echo "    ⚠️ 未检测到本机 Apple 签名证书，回退为 ad-hoc 签名（每次重编可能重新询问蓝牙权限）"
+else
+  echo "    🔐 使用稳定本机签名证书：${SIGN_IDENTITY}"
+fi
+
+"${DESKTOP_DIR}/macos-widgets/build_widgets.sh" "${APP_DEST}" "${SIGN_IDENTITY}"
 
 # Register embedded app + WidgetKit extension with LaunchServices / PlugInKit
 /System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister -f "${APP_DEST}" 2>/dev/null || true

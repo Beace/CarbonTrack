@@ -586,6 +586,7 @@ export interface BleHrStatus {
   sensorContact: boolean | null;
   deviceName: string | null;
   recentSeries: number[];
+  sampleSeq: number;
   lastPacketEpochMs: number | null;
   errorMessage: string | null;
 }

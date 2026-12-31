@@ -17,7 +17,7 @@ pub const HEART_RATE_MEASUREMENT_UUID: Uuid =
     Uuid::from_u128(0x00002a37_0000_1000_8000_00805f9b34fb);
 
 const STALE_PACKET_SECS: i64 = 13;
-const ROLLING_SERIES_LIMIT: usize = 45;
+const ROLLING_SERIES_LIMIT: usize = 46;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ParsedHeartRatePacket {
@@ -155,6 +155,7 @@ pub struct BleHrStatus {
     pub sensor_contact: Option<bool>,
     pub device_name: Option<String>,
     pub recent_series: Vec<f64>,
+    pub sample_seq: u64,
     pub last_packet_epoch_ms: Option<i64>,
     pub error_message: Option<String>,
 }
@@ -170,6 +171,7 @@ impl Default for BleHrStatus {
             sensor_contact: None,
             device_name: None,
             recent_series: Vec::new(),
+            sample_seq: 0,
             last_packet_epoch_ms: None,
             error_message: None,
         }
@@ -238,6 +240,8 @@ impl BleHrManager {
             st.live_bpm = None;
             st.latest_rr_ms = None;
             st.sensor_contact = None;
+            st.recent_series.clear();
+            st.sample_seq = 0;
             st.error_message = None;
         })
     }
@@ -534,6 +538,7 @@ impl BleHrManager {
                         st.device_name = Some(short_name.to_string());
                         st.last_packet_epoch_ms = Some(now_ms);
                         st.error_message = None;
+                        st.sample_seq = st.sample_seq.wrapping_add(1);
                         st.recent_series.push(parsed.bpm as f64);
                         if st.recent_series.len() > ROLLING_SERIES_LIMIT {
                             let excess = st.recent_series.len() - ROLLING_SERIES_LIMIT;
