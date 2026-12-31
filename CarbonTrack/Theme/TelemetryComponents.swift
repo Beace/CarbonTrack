@@ -1,9 +1,9 @@
 import SwiftUI
 import UIKit
 
-// MARK: - Top Ducati Corse Laser Accent Strip (with Live Sync Shimmer)
+// MARK: - Top Carbon Laser Accent Strip (with Live Sync Shimmer)
 
-struct DucatiTopAccentLine: View {
+struct CarbonTopAccentLine: View {
     var isSyncing: Bool = false
     @State private var shimmerPhase: CGFloat = -0.4
 
@@ -524,7 +524,7 @@ struct CarbonBottomNav: View {
 }
 
 /// Wide-Screen Leading Navigation Rail for iPhone Duo Unfolded Landscape (`>= 740pt`) & iPad.
-/// Frees full vertical viewport height for telemetry curves while keeping Ducati motorsport tactility.
+/// Frees full vertical viewport height for telemetry curves while keeping precision carbon tactility.
 struct CarbonSideRail: View {
     @Binding var selectedTab: CarbonTab
     let onTapAccount: () -> Void
@@ -729,9 +729,9 @@ private final class CalibratedBlurContainerView: UIView {
     }
 }
 
-// MARK: - Ducati TFT Tachometer-Inspired Arc Gauge (with Glowing Tip & Smooth Sweep)
+// MARK: - Precision Tachometer-Inspired Arc Gauge (with Glowing Tip & Smooth Sweep)
 
-struct DucatiArcGauge: View {
+struct CarbonArcGauge: View {
     let score: Int
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var appearProgress: Double = 0
@@ -744,19 +744,19 @@ struct DucatiArcGauge: View {
         let liveFraction = clampedFraction * appearProgress
 
         ZStack(alignment: .bottom) {
-            DucatiGaugeArcShape(startFraction: 0.0, endFraction: 1.0)
+            CarbonGaugeArcShape(startFraction: 0.0, endFraction: 1.0)
                 .stroke(
                     CarbonTheme.surfaceContainerHighest,
                     style: StrokeStyle(lineWidth: 6, lineCap: .round)
                 )
 
-            DucatiGaugeArcShape(startFraction: 0.80, endFraction: 1.0)
+            CarbonGaugeArcShape(startFraction: 0.80, endFraction: 1.0)
                 .stroke(
                     CarbonTheme.primary.opacity(0.45),
                     style: StrokeStyle(lineWidth: 6, lineCap: .round)
                 )
 
-            DucatiGaugeArcShape(startFraction: 0.0, endFraction: liveFraction)
+            CarbonGaugeArcShape(startFraction: 0.0, endFraction: liveFraction)
                 .stroke(
                     LinearGradient(
                         colors: [CarbonTheme.secondary.opacity(0.75), CarbonTheme.secondary],
@@ -766,17 +766,17 @@ struct DucatiArcGauge: View {
                     style: StrokeStyle(lineWidth: 6, lineCap: .round)
                 )
 
-            DucatiGaugeTicksShape()
+            CarbonGaugeTicksShape()
                 .stroke(
                     CarbonTheme.outline,
                     style: StrokeStyle(lineWidth: 1.5, lineCap: .round)
                 )
 
             // Outer soft glow + solid tip dot
-            DucatiGaugeTipDotShape(activeFraction: liveFraction, dotRadius: 7.5)
+            CarbonGaugeTipDotShape(activeFraction: liveFraction, dotRadius: 7.5)
                 .fill(CarbonTheme.secondary.opacity(0.24))
 
-            DucatiGaugeTipDotShape(activeFraction: liveFraction, dotRadius: 3.5)
+            CarbonGaugeTipDotShape(activeFraction: liveFraction, dotRadius: 3.5)
                 .fill(CarbonTheme.secondary)
 
             Text("\(Int((Double(score) * appearProgress).rounded()))%")
@@ -799,7 +799,7 @@ struct DucatiArcGauge: View {
     }
 }
 
-private struct DucatiGaugeArcShape: Shape {
+private struct CarbonGaugeArcShape: Shape {
     var startFraction: Double
     var endFraction: Double
 
@@ -830,7 +830,7 @@ private struct DucatiGaugeArcShape: Shape {
     }
 }
 
-private struct DucatiGaugeTicksShape: Shape {
+private struct CarbonGaugeTicksShape: Shape {
     func path(in rect: CGRect) -> Path {
         var p = Path()
         let center = CGPoint(x: rect.width * 0.5, y: rect.height * 0.84)
@@ -849,7 +849,7 @@ private struct DucatiGaugeTicksShape: Shape {
     }
 }
 
-private struct DucatiGaugeTipDotShape: Shape {
+private struct CarbonGaugeTipDotShape: Shape {
     var activeFraction: Double
     var dotRadius: CGFloat = 3.5
 

@@ -288,7 +288,7 @@ struct TelemetryLandscapeChartModal: View {
         bottomInset: CGFloat
     ) -> some View {
         VStack(spacing: 0) {
-            DucatiTopAccentLine(isSyncing: isMetricHistoryLoading)
+            CarbonTopAccentLine(isSyncing: isMetricHistoryLoading)
 
             topHudHeader
                 .padding(.leading, leadingInset)

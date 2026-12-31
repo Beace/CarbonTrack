@@ -1,0 +1,556 @@
+@import "tailwindcss";
+
+:root,
+[data-theme="dark"] {
+  --bg-canvas: #0d0e12;
+  --bg-sidebar: #111217;
+  --bg-subpanel: #13151b;
+  --surface: #16181f;
+  --surface-grad-top: #1a1c24;
+  --surface-grad-bot: #15171d;
+  --surface-hi: #1f222b;
+  --surface-highest: #2a2e39;
+  --outline: rgba(255, 255, 255, 0.082);
+  --outline-hover: rgba(255, 255, 255, 0.165);
+  --outline-soft: rgba(255, 255, 255, 0.055);
+  --text-main: #f3f4f8;
+  --text-sub: #989daa;
+  --text-muted: #666b78;
+  --primary: #ff5541;
+  --primary-container: #cc0000;
+  --on-primary: #0d0e12;
+  --secondary: #3dd69c;
+  --tertiary: #e0a150;
+  --hr: #ff6e5a;
+  --sleep: #3dd69c;
+  --weave-line: rgba(255, 255, 255, 0.02);
+  --card-shadow: 0 8px 24px rgba(0, 0, 0, 0.24);
+  --card-hover-shadow: 0 14px 32px rgba(0, 0, 0, 0.36);
+
+  /* Apple NSVisualEffectView / UltraThinMaterial Translucent Frosted Glass */
+  --modal-scrim-bg: rgba(14, 16, 24, 0.24);
+  --modal-scrim-filter: blur(18px) saturate(190%) brightness(0.92);
+  --auth-scrim-bg: rgba(10, 12, 18, 0.34);
+  --auth-scrim-filter: blur(22px) saturate(185%) brightness(0.86);
+  --glass-modal-bg: linear-gradient(180deg, rgba(34, 36, 46, 0.76) 0%, rgba(22, 23, 30, 0.82) 100%);
+  --glass-modal-border: rgba(255, 255, 255, 0.15);
+  --glass-modal-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.2),
+    0 28px 68px rgba(0, 0, 0, 0.44),
+    0 6px 20px rgba(0, 0, 0, 0.24);
+  --glass-subpanel-bg: rgba(15, 16, 22, 0.48);
+
+  /* Apple / Emil Kowalski Verified Motion Curves */
+  --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
+  --ease-in-out: cubic-bezier(0.77, 0, 0.175, 1);
+  --ease-drawer: cubic-bezier(0.32, 0.72, 0, 1);
+  --ease-gauge: cubic-bezier(0.22, 1, 0.36, 1);
+  color-scheme: dark;
+}
+
+[data-theme="light"] {
+  --bg-canvas: #eef1f6;
+  --bg-sidebar: #e4e8f0;
+  --bg-subpanel: #f5f7fb;
+  --surface: #ffffff;
+  --surface-grad-top: #ffffff;
+  --surface-grad-bot: #f8fafe;
+  --surface-hi: #e7ebf3;
+  --surface-highest: #d5dbe7;
+  --outline: #d7dce8;
+  --outline-hover: #b8c1d4;
+  --outline-soft: rgba(19, 21, 26, 0.075);
+  --text-main: #13151a;
+  --text-sub: #5a606d;
+  --text-muted: #848b99;
+  --primary: #d91e18;
+  --primary-container: #b80d0d;
+  --on-primary: #ffffff;
+  --secondary: #009663;
+  --tertiary: #c47000;
+  --hr: #dc2626;
+  --sleep: #4a54d1;
+  --weave-line: rgba(0, 0, 0, 0.022);
+  --card-shadow: 0 6px 20px rgba(18, 24, 38, 0.055);
+  --card-hover-shadow: 0 12px 28px rgba(18, 24, 38, 0.095);
+
+  /* Apple Light-Mode Frosted Glass Sheet Material */
+  --modal-scrim-bg: rgba(232, 238, 248, 0.32);
+  --modal-scrim-filter: blur(18px) saturate(185%);
+  --auth-scrim-bg: rgba(16, 20, 30, 0.42);
+  --auth-scrim-filter: blur(22px) saturate(180%);
+  --glass-modal-bg: linear-gradient(180deg, rgba(255, 255, 255, 0.78) 0%, rgba(246, 249, 255, 0.84) 100%);
+  --glass-modal-border: rgba(15, 23, 42, 0.11);
+  --glass-modal-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.95),
+    0 24px 60px rgba(15, 23, 42, 0.16),
+    0 4px 16px rgba(15, 23, 42, 0.07);
+  --glass-subpanel-bg: rgba(240, 244, 252, 0.62);
+  color-scheme: light;
+}
+
+* {
+  box-sizing: border-box;
+  user-select: none;
+}
+
+input,
+textarea {
+  user-select: text;
+}
+
+html,
+body,
+#root {
+  margin: 0;
+  padding: 0;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  background: var(--bg-canvas);
+  color: var(--text-main);
+  font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", "SF Pro Text", "PingFang SC", "Helvetica Neue", sans-serif;
+  -webkit-font-smoothing: antialiased;
+}
+
+.mono {
+  font-family: "SF Mono", ui-monospace, "JetBrains Mono", Menlo, Monaco, Consolas, monospace;
+  font-variant-numeric: tabular-nums;
+}
+
+.carbon-card {
+  background: linear-gradient(180deg, var(--surface-grad-top) 0%, var(--surface-grad-bot) 100%);
+  border: 1px solid var(--outline);
+  border-radius: 18px;
+  box-shadow: var(--card-shadow);
+  position: relative;
+  overflow: hidden;
+  transition:
+    border-color 180ms ease,
+    box-shadow 220ms var(--ease-out);
+}
+
+.carbon-modal-panel {
+  transition: none !important;
+  will-change: transform, opacity;
+}
+
+/* Background Workspace Shell Depth Push & Vibrant Optical Blur when Any Modal is Active (`apple-design` §12) */
+.apple-bg-shell {
+  transition:
+    filter 210ms var(--ease-out),
+    transform 230ms var(--ease-out);
+  transform-origin: center center;
+}
+
+.apple-bg-shell-frosted {
+  filter: blur(13px) saturate(165%);
+  transform: scale(0.992);
+}
+
+.apple-modal-scrim {
+  background: rgba(14, 16, 24, 0.24);
+  -webkit-backdrop-filter: blur(16px) saturate(180%);
+  backdrop-filter: blur(16px) saturate(180%);
+}
+
+[data-theme="light"] .apple-modal-scrim {
+  background: rgba(226, 233, 246, 0.32);
+  -webkit-backdrop-filter: blur(16px) saturate(175%);
+  backdrop-filter: blur(16px) saturate(175%);
+}
+
+.apple-auth-scrim {
+  background: rgba(10, 12, 18, 0.34);
+  -webkit-backdrop-filter: blur(20px) saturate(180%);
+  backdrop-filter: blur(20px) saturate(180%);
+}
+
+[data-theme="light"] .apple-auth-scrim {
+  background: rgba(18, 22, 34, 0.42);
+  -webkit-backdrop-filter: blur(20px) saturate(175%);
+  backdrop-filter: blur(20px) saturate(175%);
+}
+
+.apple-glass-modal {
+  background: linear-gradient(180deg, rgba(31, 32, 41, 0.92) 0%, rgba(23, 24, 31, 0.95) 100%) !important;
+  border: 1px solid rgba(255, 255, 255, 0.16) !important;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.2),
+    0 28px 72px rgba(0, 0, 0, 0.42),
+    0 6px 20px rgba(0, 0, 0, 0.22) !important;
+}
+
+[data-theme="light"] .apple-glass-modal {
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.92) 0%, rgba(247, 250, 255, 0.95) 100%) !important;
+  border: 1px solid rgba(15, 23, 42, 0.11) !important;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.98),
+    0 24px 64px rgba(15, 23, 42, 0.16),
+    0 4px 16px rgba(15, 23, 42, 0.07) !important;
+}
+
+@media (prefers-reduced-transparency: reduce) {
+  .apple-bg-shell-frosted {
+    filter: none;
+    transform: none;
+  }
+  .apple-modal-scrim,
+  .apple-auth-scrim {
+    background: rgba(14, 16, 22, 0.8);
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+  .apple-glass-modal {
+    background: var(--surface) !important;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .apple-bg-shell-frosted {
+    transform: none;
+  }
+}
+
+[data-motion="reduced"] .apple-bg-shell-frosted {
+  transform: none;
+}
+
+[data-density="compact"] .carbon-card {
+  border-radius: 14px;
+}
+
+.carbon-card-interactive {
+  cursor: pointer;
+  transition:
+    transform 180ms var(--ease-out),
+    border-color 180ms ease,
+    box-shadow 220ms var(--ease-out);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .carbon-card-interactive:hover {
+    transform: translateY(-2px);
+    border-color: var(--outline-hover);
+    box-shadow: var(--card-hover-shadow);
+  }
+}
+
+.carbon-card-interactive:active {
+  transform: scale(0.986);
+  transition-duration: 110ms;
+}
+
+.carbon-weave {
+  background-image: repeating-linear-gradient(
+    135deg,
+    var(--weave-line) 0px,
+    var(--weave-line) 2px,
+    transparent 2px,
+    transparent 8px
+  );
+}
+
+[data-weave="off"] .carbon-weave {
+  background-image: none !important;
+}
+
+.top-accent-red::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 2px;
+  background: linear-gradient(90deg, var(--primary) 0%, transparent 92%);
+  pointer-events: none;
+}
+
+.top-accent-green::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 2px;
+  background: linear-gradient(90deg, var(--secondary) 0%, transparent 92%);
+  pointer-events: none;
+}
+
+/* Instant pointer-down tactile feedback (`apple-design` §1) — omit `background-color` transition to prevent WKWebView CSS-var theme repaint stall */
+.carbon-press {
+  transition:
+    transform 130ms var(--ease-out),
+    border-color 150ms ease,
+    opacity 150ms ease;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .carbon-press:hover {
+    border-color: var(--outline-hover);
+  }
+}
+
+.carbon-press:active {
+  transform: scale(0.966);
+  transition-duration: 95ms;
+}
+
+.sidebar-ghost-row {
+  transition:
+    background-color 140ms ease,
+    transform 120ms var(--ease-out);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .sidebar-ghost-row:hover {
+    background-color: rgba(150, 152, 168, 0.09);
+  }
+}
+
+.sidebar-ghost-row:active {
+  transform: scale(0.985);
+}
+
+.expand-icon-btn {
+  width: 30px;
+  height: 30px;
+  border-radius: 9px;
+  background: var(--surface-hi);
+  border: 1px solid var(--outline);
+  color: var(--text-sub);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  transition:
+    transform 130ms var(--ease-out),
+    color 150ms ease,
+    border-color 150ms ease,
+    background-color 150ms ease;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .expand-icon-btn:hover {
+    color: var(--primary);
+    border-color: var(--primary);
+    transform: translateY(-1px);
+  }
+}
+
+.expand-icon-btn:active {
+  transform: scale(0.92);
+}
+
+/* Off-main-thread GPU Staggered Card Entrance (never `scale(0)`, 36ms cascade) */
+@keyframes carbonCardEnter {
+  from {
+    opacity: 0;
+    transform: translateY(10px) scale(0.985);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+.carbon-enter {
+  animation: carbonCardEnter 260ms var(--ease-out) both;
+  animation-delay: calc(var(--stagger, 0) * 36ms);
+}
+
+/* Smooth Gauge, Ring & Bar Ignition Sweep */
+@keyframes barGrowY {
+  from {
+    transform: scaleY(0.18);
+    opacity: 0.4;
+  }
+  to {
+    transform: scaleY(1);
+    opacity: 1;
+  }
+}
+
+@keyframes barGrowX {
+  from {
+    transform: scaleX(0.12);
+    opacity: 0.5;
+  }
+  to {
+    transform: scaleX(1);
+    opacity: 1;
+  }
+}
+
+.bar-grow-y {
+  transform-origin: bottom;
+  animation: barGrowY 460ms var(--ease-gauge) both;
+}
+
+.bar-grow-x {
+  transform-origin: left;
+  animation: barGrowX 500ms var(--ease-gauge) both;
+}
+
+.gauge-ring-progress {
+  transition:
+    stroke-dasharray 560ms var(--ease-gauge),
+    stroke-dashoffset 560ms var(--ease-gauge),
+    stroke 220ms ease;
+}
+
+/* Universal Telemetry Curve Progressive Draw & Gradient Area Reveal */
+@keyframes telemetryStrokeReveal {
+  from {
+    stroke-dashoffset: 1;
+  }
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+
+@keyframes telemetryAreaReveal {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes gpsSegmentReveal {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+.telemetry-curve-draw {
+  stroke-dasharray: 1;
+  stroke-dashoffset: 0;
+  animation: telemetryStrokeReveal 680ms var(--ease-gauge) both;
+}
+
+.telemetry-curve-draw-sec {
+  stroke-dasharray: 1;
+  stroke-dashoffset: 0;
+  animation: telemetryStrokeReveal 740ms var(--ease-gauge) 70ms both;
+}
+
+.telemetry-area-reveal {
+  animation: telemetryAreaReveal 540ms var(--ease-out) 110ms both;
+}
+
+.telemetry-dot-reveal {
+  animation: telemetryAreaReveal 360ms var(--ease-out) 420ms both;
+}
+
+.gps-seg-reveal {
+  animation: gpsSegmentReveal 220ms var(--ease-out) both;
+}
+
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background: rgba(150, 150, 165, 0.22);
+  border-radius: 999px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: rgba(150, 150, 165, 0.42);
+}
+
+@keyframes pulseSync {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.42; }
+}
+
+.animate-sync-line {
+  animation: pulseSync 1.2s ease-in-out infinite;
+}
+
+/* Garmin Post-Login Authorization Success Sonar Sync Waves (Pure GPU transform + opacity) */
+@keyframes authSonarWave1 {
+  0% {
+    opacity: 0.92;
+    transform: scale(1);
+  }
+  100% {
+    opacity: 0;
+    transform: scale(1.74);
+  }
+}
+
+@keyframes authSonarWave2 {
+  0% {
+    opacity: 0.85;
+    transform: scale(1);
+  }
+  100% {
+    opacity: 0;
+    transform: scale(1.96);
+  }
+}
+
+.auth-sonar-wave-1 {
+  animation: authSonarWave1 1050ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+  will-change: transform, opacity;
+}
+
+.auth-sonar-wave-2 {
+  animation: authSonarWave2 1150ms cubic-bezier(0.16, 1, 0.3, 1) 200ms both;
+  will-change: transform, opacity;
+}
+
+/* Accessibility & User Reduced-Motion Compliance (`apple-design` §14) */
+@media (prefers-reduced-motion: reduce) {
+  .carbon-press,
+  .carbon-card,
+  .carbon-card-interactive,
+  .expand-icon-btn,
+  .gauge-ring-progress {
+    transition: opacity 150ms ease, border-color 150ms ease !important;
+    transform: none !important;
+  }
+  .carbon-enter,
+  .bar-grow-y,
+  .bar-grow-x,
+  .telemetry-curve-draw,
+  .telemetry-curve-draw-sec,
+  .telemetry-area-reveal,
+  .telemetry-dot-reveal,
+  .gps-seg-reveal,
+  .auth-sonar-wave-1,
+  .auth-sonar-wave-2 {
+    animation: none !important;
+  }
+}
+
+[data-motion="reduced"] .carbon-press,
+[data-motion="reduced"] .carbon-card,
+[data-motion="reduced"] .carbon-card-interactive,
+[data-motion="reduced"] .expand-icon-btn {
+  transform: none !important;
+}
+
+[data-motion="reduced"] .carbon-enter,
+[data-motion="reduced"] .bar-grow-y,
+[data-motion="reduced"] .bar-grow-x,
+[data-motion="reduced"] .telemetry-curve-draw,
+[data-motion="reduced"] .telemetry-curve-draw-sec,
+[data-motion="reduced"] .telemetry-area-reveal,
+[data-motion="reduced"] .telemetry-dot-reveal,
+[data-motion="reduced"] .gps-seg-reveal,
+[data-motion="reduced"] .auth-sonar-wave-1,
+[data-motion="reduced"] .auth-sonar-wave-2 {
+  animation: none !important;
+}

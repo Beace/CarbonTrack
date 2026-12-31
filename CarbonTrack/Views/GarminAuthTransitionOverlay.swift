@@ -85,8 +85,8 @@ struct GarminAuthTransitionOverlay: View {
     @State private var litChipCount: Int = 0
     @State private var chipCascadeTask: Task<Void, Never>? = nil
 
-    private let ducatiRed = Color(hex: 0xFF5541)
-    private let ducatiCrimson = Color(hex: 0xCC0000)
+    private let carbonRed = Color(hex: 0xFF5541)
+    private let carbonCrimson = Color(hex: 0xCC0000)
     private let garminEmerald = Color(hex: 0x4EDEA3)
     private let garminEmeraldDeep = Color(hex: 0x00A572)
 
@@ -137,14 +137,14 @@ struct GarminAuthTransitionOverlay: View {
             Color(hex: 0x07080C)
                 .opacity(colorScheme == .dark ? 0.85 : 0.79)
 
-            // Cross-fading Ducati Red -> Garmin Emerald atmospheric radial glow behind dial
+            // Cross-fading Carbon Red -> Garmin Emerald atmospheric radial glow behind dial
             ZStack {
                 Circle()
                     .fill(
                         RadialGradient(
                             colors: [
-                                ducatiRed.opacity(0.20),
-                                ducatiCrimson.opacity(0.07),
+                                carbonRed.opacity(0.20),
+                                carbonCrimson.opacity(0.07),
                                 .clear,
                             ],
                             center: .center,
@@ -236,7 +236,7 @@ struct GarminAuthTransitionOverlay: View {
                             LinearGradient(
                                 colors: [
                                     Color.white.opacity(0.22),
-                                    (phase.isSuccessState ? garminEmerald : ducatiRed).opacity(0.34),
+                                    (phase.isSuccessState ? garminEmerald : carbonRed).opacity(0.34),
                                     Color.white.opacity(0.05),
                                 ],
                                 startPoint: .topLeading,
@@ -257,20 +257,20 @@ struct GarminAuthTransitionOverlay: View {
                         .stroke(
                             AngularGradient(
                                 gradient: Gradient(stops: [
-                                    .init(color: ducatiCrimson.opacity(0.34), location: 0.00),
-                                    .init(color: ducatiCrimson.opacity(0.42), location: 0.04),
-                                    .init(color: ducatiCrimson, location: 0.26),
-                                    .init(color: ducatiRed, location: 0.58),
+                                    .init(color: carbonCrimson.opacity(0.34), location: 0.00),
+                                    .init(color: carbonCrimson.opacity(0.42), location: 0.04),
+                                    .init(color: carbonCrimson, location: 0.26),
+                                    .init(color: carbonRed, location: 0.58),
                                     .init(color: Color(hex: 0xFF8B7B), location: 0.72),
-                                    .init(color: ducatiRed.opacity(0.65), location: 0.86),
-                                    .init(color: ducatiCrimson.opacity(0.34), location: 0.96),
-                                    .init(color: ducatiCrimson.opacity(0.34), location: 1.00),
+                                    .init(color: carbonRed.opacity(0.65), location: 0.86),
+                                    .init(color: carbonCrimson.opacity(0.34), location: 0.96),
+                                    .init(color: carbonCrimson.opacity(0.34), location: 1.00),
                                 ]),
                                 center: .center
                             ),
                             style: StrokeStyle(lineWidth: ringStrokeWidth, lineCap: .round)
                         )
-                        .shadow(color: ducatiRed.opacity(0.45), radius: 8)
+                        .shadow(color: carbonRed.opacity(0.45), radius: 8)
                         .opacity(1.0 - successBlend)
 
                     Circle()
@@ -398,7 +398,7 @@ struct GarminAuthTransitionOverlay: View {
                     HStack(spacing: 6) {
                         Image(systemName: "key.horizontal.fill")
                             .font(.system(size: 10.5, weight: .semibold))
-                            .foregroundStyle(ducatiRed)
+                            .foregroundStyle(carbonRed)
                         Text(tr("TLS 安全通道 · 令牌加密存入 iOS 钥匙串", "TLS Secure · Encrypted in iOS Keychain"))
                             .font(.system(size: 11.5, weight: .medium))
                             .foregroundStyle(Color.white.opacity(0.56))

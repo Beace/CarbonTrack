@@ -414,7 +414,7 @@ enum PosterLayoutStyle: String, CaseIterable, Identifiable, Sendable {
 }
 
 enum PosterColorTheme: String, CaseIterable, Identifiable, Sendable {
-    case ducatiCarbon = "杜卡迪碳黑"
+    case racingCarbon = "竞速碳黑"
     case ceramicWhite = "赛道陶瓷白"
     case obsidianGold = "暗金黑曜"
     case emeraldNight = "极光翡翠"
@@ -423,7 +423,7 @@ enum PosterColorTheme: String, CaseIterable, Identifiable, Sendable {
 
     var title: String {
         switch self {
-        case .ducatiCarbon: tr("杜卡迪碳黑", "Ducati Carbon")
+        case .racingCarbon: tr("竞速碳黑", "Racing Carbon")
         case .ceramicWhite: tr("赛道陶瓷白", "Ceramic White")
         case .obsidianGold: tr("暗金黑曜", "Obsidian Gold")
         case .emeraldNight: tr("极光翡翠", "Emerald Night")
@@ -447,7 +447,7 @@ enum PosterColorTheme: String, CaseIterable, Identifiable, Sendable {
 
     var palette: Palette {
         switch self {
-        case .ducatiCarbon:
+        case .racingCarbon:
             Palette(
                 canvas: Color(hex: 0x151519),
                 well: Color(hex: 0x0C0C0F),
@@ -513,7 +513,7 @@ enum PosterColorTheme: String, CaseIterable, Identifiable, Sendable {
     var anatomicalMusclePalette: AnatomicalMusclePalette {
         let pal = palette
         switch self {
-        case .ducatiCarbon:
+        case .racingCarbon:
             return AnatomicalMusclePalette(
                 primaryHi: Color(hex: 0xFF8370),
                 primaryCore: pal.primary,
@@ -1191,7 +1191,7 @@ struct ActivityPosterShareSheet: View {
     @Environment(\.colorScheme) private var colorScheme
 
     @State private var selectedStyle: PosterLayoutStyle = .telemetryCard
-    @State private var selectedTheme: PosterColorTheme = .ducatiCarbon
+    @State private var selectedTheme: PosterColorTheme = .racingCarbon
     @State private var hasInitializedTheme = false
     @State private var renderedImage: UIImage? = nil
     @State private var mapSnapshots: [String: UIImage] = [:]
@@ -1267,7 +1267,7 @@ struct ActivityPosterShareSheet: View {
             .onAppear {
                 if !hasInitializedTheme {
                     hasInitializedTheme = true
-                    selectedTheme = (colorScheme == .light) ? .ceramicWhite : .ducatiCarbon
+                    selectedTheme = (colorScheme == .light) ? .ceramicWhite : .racingCarbon
                 }
                 renderHighResPoster()
             }

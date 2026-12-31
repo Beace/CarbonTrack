@@ -1,0 +1,1123 @@
+pub mod agent;
+pub mod demo;
+pub mod garmin;
+pub mod models;
+
+use crate::demo::{compute_muscle_activations, make_demo_snapshot, synthesize_demo_trend};
+use crate::garmin::{
+    build_http_client, exchange_personal_api_key, exchange_service_ticket, extract_service_ticket,
+    fetch_full_telemetry, fetch_metric_history_live, hydrate_missing_startup_details,
+    mobile_sso_login_url,
+};
+use crate::models::*;
+use reqwest::Client;
+use std::fs;
+use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Arc;
+use tauri::menu::{Menu, MenuItem, MenuItemKind, PredefinedMenuItem};
+use tauri::{AppHandle, Emitter, Manager, State, WebviewUrl, WebviewWindowBuilder};
+use tokio::sync::Mutex;
+
+pub struct AppState {
+    pub client: Client,
+    pub data_dir: PathBuf,
+    pub session: Mutex<Option<GarminSession>>,
+    pub snapshot: Mutex<TelemetrySnapshot>,
+    pub history_cache: Mutex<PersistedHistoryCache>,
+    pub agent_cancel: Arc<AtomicBool>,
+}
+
+impl AppState {
+    fn session_path(&self) -> PathBuf {
+        self.data_dir.join("garmin_session.json")
+    }
+
+    fn snapshot_path(&self) -> PathBuf {
+        self.data_dir.join("telemetry_snapshot.json")
+    }
+
+    fn history_path(&self) -> PathBuf {
+        self.data_dir.join("telemetry_history_cache.json")
+    }
+
+    fn persist_session(&self, sess: Option<&GarminSession>) {
+        let _ = fs::create_dir_all(&self.data_dir);
+        match sess {
+            Some(s) => {
+                if let Ok(bytes) = serde_json::to_vec_pretty(s) {
+                    let _ = fs::write(self.session_path(), bytes);
+                }
+            }
+            None => {
+                let _ = fs::remove_file(self.session_path());
+            }
+        }
+    }
+
+    fn persist_snapshot(&self, snap: &TelemetrySnapshot) {
+        let _ = fs::create_dir_all(&self.data_dir);
+        if let Ok(bytes) = serde_json::to_vec_pretty(snap) {
+            let _ = fs::write(self.snapshot_path(), bytes);
+        }
+    }
+
+    fn persist_history(&self, cache: &PersistedHistoryCache) {
+        let _ = fs::create_dir_all(&self.data_dir);
+        if let Ok(bytes) = serde_json::to_vec(cache) {
+            let _ = fs::write(self.history_path(), bytes);
+        }
+    }
+}
+
+#[tauri::command]
+async fn get_initial_snapshot(state: State<'_, Arc<AppState>>) -> Result<TelemetrySnapshot, String> {
+    let mut snap = state.snapshot.lock().await.clone();
+
+    // Auto-upgrade connected snapshots from pre-v6 schema so live data is 100% isolated from demo seeds,
+    // with authentic training load, sleep history, honest workout steps, and real HR zones.
+    if snap.is_connected && snap.schema_version < 7 {
+        let maybe_sess = state.session.lock().await.clone();
+        if let Some(sess) = maybe_sess {
+            if let Ok((fresh_snap, updated_sess)) =
+                fetch_full_telemetry(&state.client, &sess).await
+            {
+                *state.session.lock().await = Some(updated_sess.clone());
+                *state.snapshot.lock().await = fresh_snap.clone();
+                state.persist_session(Some(&updated_sess));
+                state.persist_snapshot(&fresh_snap);
+                return Ok(fresh_snap);
+            }
+        }
+    }
+
+    let needs_avatar = !snap
+        .user_avatar_url
+        .as_deref()
+        .unwrap_or("")
+        .starts_with("data:image/");
+    let needs_run_splits = snap
+        .activities
+        .iter()
+        .take(5)
+        .any(|a| a.category == "run" && a.splits.is_empty());
+    let needs_strength_sets = snap
+        .activities
+        .iter()
+        .filter(|a| a.category == "strength")
+        .take(8)
+        .any(|a| a.strength_sets.is_empty());
+    let needs_activity_details = snap
+        .activities
+        .iter()
+        .take(10)
+        .any(|a| a.hr_series.len() <= 24);
+
+    if snap.is_connected
+        && (needs_avatar || needs_run_splits || needs_strength_sets || needs_activity_details)
+    {
+        let maybe_sess = state.session.lock().await.clone();
+        if let Some(sess) = maybe_sess {
+            if let Some(updated_sess) =
+                hydrate_missing_startup_details(&state.client, &sess, &mut snap).await
+            {
+                *state.session.lock().await = Some(updated_sess.clone());
+                *state.snapshot.lock().await = snap.clone();
+                state.persist_session(Some(&updated_sess));
+                state.persist_snapshot(&snap);
+            }
+        }
+    }
+    Ok(snap)
+}
+
+#[tauri::command]
+async fn sync_telemetry(state: State<'_, Arc<AppState>>) -> Result<TelemetrySnapshot, String> {
+    let maybe_sess = state.session.lock().await.clone();
+    let Some(sess) = maybe_sess else {
+        let mut snap = make_demo_snapshot();
+        snap.last_updated_iso = chrono::Local::now().to_rfc3339();
+        *state.snapshot.lock().await = snap.clone();
+        state.persist_snapshot(&snap);
+        return Ok(snap);
+    };
+
+    let (snap, updated_sess) = fetch_full_telemetry(&state.client, &sess).await?;
+    *state.session.lock().await = Some(updated_sess.clone());
+    *state.snapshot.lock().await = snap.clone();
+    state.persist_session(Some(&updated_sess));
+    state.persist_snapshot(&snap);
+    Ok(snap)
+}
+
+#[tauri::command]
+async fn connect_with_ticket(
+    app: AppHandle,
+    state: State<'_, Arc<AppState>>,
+    ticket: String,
+    region: GarminRegion,
+) -> Result<TelemetrySnapshot, String> {
+    let sess = exchange_service_ticket(&state.client, &ticket, region).await?;
+    let _ = app.emit("garmin-sso-status", "syncing");
+    let (snap, updated_sess) = fetch_full_telemetry(&state.client, &sess).await?;
+    *state.session.lock().await = Some(updated_sess.clone());
+    *state.snapshot.lock().await = snap.clone();
+    state.persist_session(Some(&updated_sess));
+    state.persist_snapshot(&snap);
+    Ok(snap)
+}
+
+#[tauri::command]
+async fn connect_with_api_key(
+    app: AppHandle,
+    state: State<'_, Arc<AppState>>,
+    api_key: String,
+    region: GarminRegion,
+) -> Result<TelemetrySnapshot, String> {
+    let sess = exchange_personal_api_key(&state.client, &api_key, region).await?;
+    let _ = app.emit("garmin-sso-status", "syncing");
+    let (snap, updated_sess) = fetch_full_telemetry(&state.client, &sess).await?;
+    *state.session.lock().await = Some(updated_sess.clone());
+    *state.snapshot.lock().await = snap.clone();
+    state.persist_session(Some(&updated_sess));
+    state.persist_snapshot(&snap);
+    Ok(snap)
+}
+
+#[tauri::command]
+async fn connect_with_bearer(
+    app: AppHandle,
+    state: State<'_, Arc<AppState>>,
+    bearer_token: String,
+    region: GarminRegion,
+) -> Result<TelemetrySnapshot, String> {
+    let clean = bearer_token.trim().trim_start_matches("Bearer ").trim().to_string();
+    if clean.is_empty() {
+        return Err("Bearer Token 不能为空".into());
+    }
+    let _ = app.emit("garmin-sso-status", "syncing");
+    let sess = GarminSession {
+        region,
+        auth_method: GarminAuthMethod::ManualBearer,
+        access_token: clean,
+        refresh_token: None,
+        expires_at_epoch: chrono::Utc::now().timestamp() + 86400,
+        client_id: None,
+        personal_api_key: None,
+        oauth1_token: None,
+        oauth1_token_secret: None,
+        consumer_key: None,
+        consumer_secret: None,
+        display_name: None,
+        full_name: None,
+        avatar_url: None,
+        user_profile_pk: None,
+        user_level: None,
+        user_point: None,
+        level_point_threshold: None,
+    };
+    let (snap, updated_sess) = fetch_full_telemetry(&state.client, &sess).await?;
+    *state.session.lock().await = Some(updated_sess.clone());
+    *state.snapshot.lock().await = snap.clone();
+    state.persist_session(Some(&updated_sess));
+    state.persist_snapshot(&snap);
+    Ok(snap)
+}
+
+#[tauri::command]
+async fn disconnect_garmin(state: State<'_, Arc<AppState>>) -> Result<TelemetrySnapshot, String> {
+    *state.session.lock().await = None;
+    state.persist_session(None);
+    let demo = make_demo_snapshot();
+    *state.snapshot.lock().await = demo.clone();
+    state.persist_snapshot(&demo);
+    Ok(demo)
+}
+
+#[tauri::command]
+async fn open_garmin_sso_window(
+    app: AppHandle,
+    state: State<'_, Arc<AppState>>,
+    region: GarminRegion,
+    is_dark: bool,
+    lang_en: bool,
+) -> Result<(), String> {
+    spawn_garmin_sso_window(&app, state.inner().clone(), region, is_dark, lang_en)
+}
+
+fn spawn_garmin_sso_window(
+    app: &AppHandle,
+    state_arc: Arc<AppState>,
+    region: GarminRegion,
+    is_dark: bool,
+    lang_en: bool,
+) -> Result<(), String> {
+    if let Some(existing) = app.get_webview_window("garmin-sso") {
+        let _ = existing.close();
+    }
+
+    let url_str = mobile_sso_login_url(region, is_dark, lang_en);
+    let parsed_url: url::Url = url_str.parse().map_err(|e: url::ParseError| e.to_string())?;
+
+    let injected_css = if is_dark {
+        r#"
+          :root, html, body {
+            background: #131316 !important;
+            background-color: #131316 !important;
+            color: #F2F2F7 !important;
+            color-scheme: dark !important;
+          }
+          label, legend, h1, h2, h3, h4, p, [class*="label"], [class*="Label"], [class*="title"], [class*="Title"] {
+            color: #ECECF1 !important;
+          }
+          a, a:visited {
+            color: #6BB6FF !important;
+          }
+          input:not([type="checkbox"]):not([type="radio"]):not([type="submit"]):not([type="button"]):not([type="hidden"]) {
+            background-color: #20222B !important;
+            color: #FFFFFF !important;
+            -webkit-text-fill-color: #FFFFFF !important;
+            caret-color: #FF5541 !important;
+            border: 1.5px solid #55596B !important;
+            border-radius: 10px !important;
+            box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.35) !important;
+          }
+          input:not([type="checkbox"]):not([type="radio"]):not([type="submit"]):not([type="button"]):not([type="hidden"]):focus {
+            background-color: #252834 !important;
+            border-color: #FF5541 !important;
+            box-shadow: 0 0 0 3px rgba(255, 85, 65, 0.26) !important;
+            outline: none !important;
+          }
+          input::placeholder {
+            color: #9398AA !important;
+            -webkit-text-fill-color: #9398AA !important;
+            opacity: 1 !important;
+          }
+          input:-webkit-autofill,
+          input:-webkit-autofill:hover,
+          input:-webkit-autofill:focus,
+          input:-webkit-autofill:active {
+            -webkit-box-shadow: 0 0 0 1000px #20222B inset !important;
+            -webkit-text-fill-color: #FFFFFF !important;
+            caret-color: #FF5541 !important;
+          }
+        "#
+    } else {
+        r#"
+          :root, html, body {
+            background: #FFFFFF !important;
+            background-color: #FFFFFF !important;
+            color: #13151A !important;
+            color-scheme: light !important;
+          }
+          label, legend, h1, h2, h3, h4, p, [class*="label"], [class*="Label"] {
+            color: #1D2029 !important;
+          }
+          a, a:visited {
+            color: #0B5CAD !important;
+          }
+          input:not([type="checkbox"]):not([type="radio"]):not([type="submit"]):not([type="button"]):not([type="hidden"]) {
+            background-color: #F4F6FA !important;
+            color: #13151A !important;
+            -webkit-text-fill-color: #13151A !important;
+            caret-color: #D91E18 !important;
+            border: 1.5px solid #B6BFCE !important;
+            border-radius: 10px !important;
+          }
+          input:not([type="checkbox"]):not([type="radio"]):not([type="submit"]):not([type="button"]):not([type="hidden"]):focus {
+            background-color: #FFFFFF !important;
+            border-color: #D91E18 !important;
+            box-shadow: 0 0 0 3px rgba(217, 30, 24, 0.16) !important;
+            outline: none !important;
+          }
+          input::placeholder {
+            color: #7A8292 !important;
+            -webkit-text-fill-color: #7A8292 !important;
+            opacity: 1 !important;
+          }
+          input:-webkit-autofill,
+          input:-webkit-autofill:hover,
+          input:-webkit-autofill:focus {
+            -webkit-box-shadow: 0 0 0 1000px #F4F6FA inset !important;
+            -webkit-text-fill-color: #13151A !important;
+          }
+        "#
+    };
+
+    let css_json = serde_json::to_string(injected_css).unwrap_or_else(|_| "\"\"".into());
+    let detector_js = format!(
+        r##"
+      (function() {{
+        var THEME_CSS = {css_json};
+        function ensureThemeStyle() {{
+          try {{
+            var root = document.head || document.documentElement;
+            if (!root) return;
+            var el = document.getElementById("carbontrack-garmin-sso-theme");
+            if (!el) {{
+              el = document.createElement("style");
+              el.id = "carbontrack-garmin-sso-theme";
+              el.textContent = THEME_CSS;
+              root.appendChild(el);
+            }} else if (el.parentNode !== root) {{
+              root.appendChild(el);
+            }}
+          }} catch (_) {{}}
+        }}
+        ensureThemeStyle();
+        setInterval(ensureThemeStyle, 250);
+        document.addEventListener("DOMContentLoaded", ensureThemeStyle);
+
+        var capturedTicket = null;
+
+        function showBridgeBanner(msg, isError) {{
+          try {{
+            var body = document.body || document.documentElement;
+            if (!body) return;
+            var box = document.getElementById("carbontrack-sso-bridge-banner");
+            if (!box) {{
+              box = document.createElement("div");
+              box.id = "carbontrack-sso-bridge-banner";
+              box.style.cssText = "position:fixed;top:12px;left:16px;right:16px;z-index:2147483647;padding:12px 14px;border-radius:10px;font-size:13px;font-weight:600;font-family:-apple-system,BlinkMacSystemFont,sans-serif;box-shadow:0 10px 28px rgba(0,0,0,0.45);";
+              body.appendChild(box);
+            }}
+            box.style.background = isError ? "#3B1418" : "#112C24";
+            box.style.border = isError ? "1px solid #FF5541" : "1px solid #4EDEA3";
+            box.style.color = isError ? "#FFDAD6" : "#4EDEA3";
+            box.textContent = msg;
+          }} catch (_) {{}}
+        }}
+
+        function flushTicketToRust() {{
+          if (!capturedTicket) return;
+          try {{
+            window.location.replace("https://carbontrack.local/garmin-ticket?ticket=" + encodeURIComponent(capturedTicket));
+          }} catch (_) {{}}
+        }}
+
+        function deliverTicket(raw) {{
+          if (!raw || typeof raw !== "string") return;
+          var m = raw.match(/^(ST-[A-Za-z0-9\-_]{{8,}})$/)
+            || raw.match(/ticket=(ST-[A-Za-z0-9\-_]+)/)
+            || raw.match(/"serviceTicket"\s*:\s*"(ST-[A-Za-z0-9\-_]+)"/)
+            || raw.match(/"serviceTicketId"\s*:\s*"(ST-[A-Za-z0-9\-_]+)"/)
+            || raw.match(/\b(ST-[A-Za-z0-9\-_]{{12,}})\b/);
+          if (m && m[1]) {{
+            var isFirst = !capturedTicket;
+            capturedTicket = m[1];
+            try {{ sessionStorage.setItem("__carbontrack_st", capturedTicket); }} catch (_) {{}}
+            if (isFirst) {{
+              showBridgeBanner("✓ 登录验证成功，正在同步佳明遥测数据…", false);
+              // Schedule across multiple macrotasks so Garmin's synchronous
+              // `window.location.href = "/portal/sso/embed"` (blocked by Rust `on_navigation`)
+              // can never cancel our ticket handoff.
+              setTimeout(flushTicketToRust, 0);
+              setTimeout(flushTicketToRust, 35);
+              setTimeout(flushTicketToRust, 120);
+              setInterval(flushTicketToRust, 220);
+            }}
+          }}
+        }}
+
+        // Recover any ticket stashed in sessionStorage
+        try {{
+          var saved = sessionStorage.getItem("__carbontrack_st");
+          if (saved && saved.indexOf("ST-") === 0) {{
+            sessionStorage.removeItem("__carbontrack_st");
+            deliverTicket(saved);
+          }}
+        }} catch (_) {{}}
+
+        // 1. Official Garmin Thick-Client Mobile Bridge (`window.GMNEventHandler`)
+        var gmnBridge = {{
+          handleEvent: function(rawPayload) {{
+            try {{
+              var evt = typeof rawPayload === "string" ? JSON.parse(rawPayload) : rawPayload;
+              if (!evt) return;
+              if (evt.eventType === "USER_AUTHENTICATED" && evt.data && evt.data.serviceTicket) {{
+                deliverTicket(String(evt.data.serviceTicket));
+                return;
+              }}
+              if (evt.data && (evt.data.serviceTicket || evt.data.serviceTicketId)) {{
+                deliverTicket(String(evt.data.serviceTicket || evt.data.serviceTicketId));
+                return;
+              }}
+              if (evt.eventType === "COMMUNICATION" && evt.data && evt.data.communication && evt.data.communication.message) {{
+                var comm = evt.data.communication;
+                showBridgeBanner(String(comm.message), String(comm.type || "").toLowerCase() === "error");
+              }}
+            }} catch (_) {{
+              if (typeof rawPayload === "string") deliverTicket(rawPayload);
+            }}
+          }},
+          postMessage: function(rawPayload) {{
+            gmnBridge.handleEvent(rawPayload);
+          }}
+        }};
+        try {{
+          Object.defineProperty(window, "GMNEventHandler", {{
+            configurable: false,
+            enumerable: true,
+            get: function() {{ return gmnBridge; }},
+            set: function(_) {{}}
+          }});
+        }} catch (_) {{
+          window.GMNEventHandler = gmnBridge;
+        }}
+
+        // 2. Network response interceptors (`fetch` & `XMLHttpRequest`)
+        var origFetch = window.fetch;
+        if (origFetch) {{
+          window.fetch = function() {{
+            return origFetch.apply(this, arguments).then(function(resp) {{
+              try {{
+                resp.clone().text().then(function(txt) {{
+                  if (txt && (txt.indexOf("serviceTicket") !== -1 || txt.indexOf("ticket=ST-") !== -1)) {{
+                    deliverTicket(txt);
+                  }}
+                }}).catch(function(){{}});
+              }} catch (_) {{}}
+              return resp;
+            }});
+          }};
+        }}
+
+        var origOpen = XMLHttpRequest.prototype.open;
+        XMLHttpRequest.prototype.open = function() {{
+          this.addEventListener("load", function() {{
+            try {{
+              if (!this.responseType || this.responseType === "" || this.responseType === "text") {{
+                var txt = this.responseText;
+                if (txt && (txt.indexOf("serviceTicket") !== -1 || txt.indexOf("ticket=ST-") !== -1)) {{
+                  deliverTicket(txt);
+                }}
+              }} else if (this.responseType === "json" && this.response) {{
+                deliverTicket(JSON.stringify(this.response));
+              }}
+            }} catch (_) {{}}
+          }});
+          return origOpen.apply(this, arguments);
+        }};
+
+        function scan() {{
+          if (capturedTicket) {{
+            flushTicketToRust();
+            return;
+          }}
+          try {{
+            deliverTicket(window.location.href || "");
+          }} catch (_) {{}}
+        }}
+
+        setInterval(scan, 320);
+        document.addEventListener("DOMContentLoaded", scan);
+        window.addEventListener("load", scan);
+      }})();
+    "##
+    );
+
+    let app_for_nav = app.clone();
+    let ticket_consumed = Arc::new(AtomicBool::new(false));
+    let title = match region {
+        GarminRegion::China => "Garmin Connect 中国区 (garmin.cn) 官方安全登录",
+        GarminRegion::Global => "Garmin Connect Global (garmin.com) Official Sign-In",
+    };
+
+    let bg_color = if is_dark {
+        tauri::window::Color(19, 19, 22, 255)
+    } else {
+        tauri::window::Color(255, 255, 255, 255)
+    };
+    let win_theme = if is_dark {
+        tauri::Theme::Dark
+    } else {
+        tauri::Theme::Light
+    };
+
+    WebviewWindowBuilder::new(app, "garmin-sso", WebviewUrl::External(parsed_url))
+        .title(title)
+        .inner_size(480.0, 720.0)
+        .resizable(true)
+        .center()
+        .background_color(bg_color)
+        .theme(Some(win_theme))
+        .initialization_script(&detector_js)
+        .on_navigation(move |nav_url| {
+            let s = nav_url.as_str();
+            if s.contains("ticket=ST-") || s.starts_with("https://carbontrack.local/garmin-ticket") {
+                if let Some(ticket) = extract_service_ticket(s) {
+                    if std::env::var("CARBONTRACK_TEST_SSO_HANDOFF").ok().as_deref() == Some("1") {
+                        println!("HANDOFF_VERIFIED={ticket}");
+                        app_for_nav.exit(0);
+                        return false;
+                    }
+                    if !ticket_consumed.swap(true, Ordering::SeqCst) {
+                        let app_clone = app_for_nav.clone();
+                        let st_clone = state_arc.clone();
+                        tauri::async_runtime::spawn(async move {
+                            let _ = app_clone.emit("garmin-sso-status", "exchanging");
+                            if let Some(win) = app_clone.get_webview_window("garmin-sso") {
+                                let _ = win.close();
+                            }
+                            match exchange_service_ticket(&st_clone.client, &ticket, region).await {
+                                Ok(sess) => {
+                                    let _ = app_clone.emit("garmin-sso-status", "syncing");
+                                    match fetch_full_telemetry(&st_clone.client, &sess).await {
+                                        Ok((snap, updated)) => {
+                                            *st_clone.session.lock().await = Some(updated.clone());
+                                            *st_clone.snapshot.lock().await = snap.clone();
+                                            st_clone.persist_session(Some(&updated));
+                                            st_clone.persist_snapshot(&snap);
+                                            let _ = app_clone.emit("garmin-sso-complete", &snap);
+                                        }
+                                        Err(err) => {
+                                            let _ = app_clone.emit("garmin-sso-error", err);
+                                        }
+                                    }
+                                }
+                                Err(err) => {
+                                    let _ = app_clone.emit("garmin-sso-error", err);
+                                }
+                            }
+                        });
+                    }
+                    return false;
+                }
+            }
+            // Block Garmin Mobile SSO's post-login dummy `/portal/sso/embed` redirect so it
+            // never cancels our queued `carbontrack.local/garmin-ticket` handoff or traps the user on a spinner.
+            if s.contains("/portal/sso/embed") {
+                return false;
+            }
+            true
+        })
+        .build()
+        .map_err(|e| format!("无法打开佳明安全登录窗口: {e}"))?;
+
+    Ok(())
+}
+
+#[tauri::command]
+async fn ensure_activity_details(
+    state: State<'_, Arc<AppState>>,
+    activity_id: String,
+) -> Result<TelemetrySnapshot, String> {
+    let maybe_sess = state.session.lock().await.clone();
+    let Some(sess) = maybe_sess else {
+        return Ok(state.snapshot.lock().await.clone());
+    };
+    let current_snap = state.snapshot.lock().await.clone();
+    let Some(target_act) = current_snap.activities.iter().find(|a| a.id == activity_id) else {
+        return Ok(current_snap);
+    };
+    if target_act.hr_series.len() > 24
+        && (target_act.category != "strength" || !target_act.strength_sets.is_empty())
+    {
+        return Ok(current_snap);
+    }
+
+    let valid_sess = garmin::ensure_valid_session(&state.client, &sess).await?;
+    let gateway = valid_sess.api_gateway();
+    let token = valid_sess.access_token.clone();
+    let mut act_clone = target_act.clone();
+    let mut changed = false;
+    if act_clone.category == "run" && act_clone.splits.is_empty() {
+        if garmin::hydrate_run_activity_splits(&state.client, &gateway, &token, &mut act_clone).await {
+            changed = true;
+        }
+    }
+    if act_clone.hr_series.len() <= 24 {
+        if garmin::hydrate_activity_detail_streams(&state.client, &gateway, &token, &mut act_clone).await {
+            changed = true;
+        }
+    }
+    let mut snap_guard = state.snapshot.lock().await;
+    if changed {
+        if let Some(slot) = snap_guard.activities.iter_mut().find(|a| a.id == activity_id) {
+            *slot = act_clone;
+        }
+        let updated = snap_guard.clone();
+        drop(snap_guard);
+        *state.session.lock().await = Some(valid_sess.clone());
+        state.persist_session(Some(&valid_sess));
+        state.persist_snapshot(&updated);
+        Ok(updated)
+    } else {
+        Ok(snap_guard.clone())
+    }
+}
+
+#[tauri::command]
+async fn get_metric_trend(
+    state: State<'_, Arc<AppState>>,
+    metric: String,
+    range: String,
+    selected_year: Option<i32>,
+) -> Result<MetricTrendDataset, String> {
+    let snap = state.snapshot.lock().await.clone();
+    let maybe_sess = state.session.lock().await.clone();
+    if let Some(sess) = maybe_sess {
+        let mut cache = state.history_cache.lock().await;
+        let ds = fetch_metric_history_live(
+            &state.client,
+            &sess,
+            &snap,
+            &mut cache,
+            &metric,
+            &range,
+            selected_year,
+        )
+        .await?;
+        state.persist_history(&cache);
+        Ok(ds)
+    } else {
+        Ok(synthesize_demo_trend(&metric, &range, selected_year, &snap))
+    }
+}
+
+#[tauri::command]
+async fn update_hydration(
+    state: State<'_, Arc<AppState>>,
+    delta_ml: i32,
+) -> Result<TelemetrySnapshot, String> {
+    let mut snap = state.snapshot.lock().await;
+    snap.hydration.intake_ml = (snap.hydration.intake_ml + delta_ml).clamp(0, 12000);
+    let cloned = snap.clone();
+    drop(snap);
+    state.persist_snapshot(&cloned);
+    Ok(cloned)
+}
+
+#[tauri::command]
+async fn update_step_goal(
+    state: State<'_, Arc<AppState>>,
+    daily_goal: i32,
+) -> Result<TelemetrySnapshot, String> {
+    let clean_goal = daily_goal.clamp(1000, 100000);
+    let mut snap = state.snapshot.lock().await;
+    snap.steps.daily_goal = clean_goal;
+    if let Some(last) = snap.steps.recent_week_days.last_mut() {
+        last.goal = clean_goal;
+    }
+    let cloned = snap.clone();
+    drop(snap);
+    state.persist_snapshot(&cloned);
+    Ok(cloned)
+}
+
+#[tauri::command]
+async fn log_weight(
+    state: State<'_, Arc<AppState>>,
+    weight_kg: f64,
+    goal_weight_kg: Option<f64>,
+) -> Result<TelemetrySnapshot, String> {
+    let clean_w = ((weight_kg.clamp(25.0, 250.0)) * 10.0).round() / 10.0;
+    let mut snap = state.snapshot.lock().await;
+    let prev = snap.body_composition.weight_kg;
+    snap.body_composition.delta_kg = ((clean_w - prev) * 10.0).round() / 10.0;
+    snap.body_composition.weight_kg = clean_w;
+    if let Some(g) = goal_weight_kg {
+        snap.body_composition.goal_weight_kg = Some(((g.clamp(25.0, 250.0)) * 10.0).round() / 10.0);
+    }
+    snap.body_composition.bmi = ((clean_w / (1.73 * 1.73)) * 10.0).round() / 10.0;
+    let cloned = snap.clone();
+    drop(snap);
+    state.persist_snapshot(&cloned);
+    Ok(cloned)
+}
+
+#[tauri::command]
+async fn update_strength_set(
+    state: State<'_, Arc<AppState>>,
+    activity_id: String,
+    set_id: i32,
+    weight_kg: f64,
+    reps_count: i32,
+) -> Result<TelemetrySnapshot, String> {
+    let mut snap = state.snapshot.lock().await;
+    if let Some(act) = snap.activities.iter_mut().find(|a| a.id == activity_id) {
+        if let Some(set_item) = act.strength_sets.iter_mut().find(|s| s.id == set_id) {
+            set_item.weight_kg = ((weight_kg.clamp(0.0, 500.0)) * 10.0).round() / 10.0;
+            set_item.reps_count = reps_count.clamp(1, 200);
+        }
+        let total_reps: i32 = act.strength_sets.iter().map(|s| s.reps_count).sum();
+        let total_vol: f64 = act
+            .strength_sets
+            .iter()
+            .map(|s| s.weight_kg * (s.reps_count as f64))
+            .sum();
+        act.total_reps = total_reps.max(act.total_reps);
+        if total_vol > 0.0 {
+            act.total_volume_kg = total_vol.round();
+        }
+        let pairs: Vec<(String, i32)> = act
+            .strength_sets
+            .iter()
+            .map(|s| (format!("{} {}", s.raw_category, s.exercise_name), s.reps_count))
+            .collect();
+        if !pairs.is_empty() {
+            act.muscle_activations = compute_muscle_activations(&pairs);
+        }
+    }
+    let cloned = snap.clone();
+    drop(snap);
+    state.persist_snapshot(&cloned);
+    Ok(cloned)
+}
+
+#[tauri::command]
+async fn rename_activity(
+    state: State<'_, Arc<AppState>>,
+    activity_id: String,
+    new_title: String,
+) -> Result<TelemetrySnapshot, String> {
+    let clean = new_title.trim().to_string();
+    if clean.is_empty() {
+        return Err("活动名称不能为空".into());
+    }
+    let mut snap = state.snapshot.lock().await;
+    if let Some(act) = snap.activities.iter_mut().find(|a| a.id == activity_id) {
+        act.title = clean.clone();
+    }
+    for c in &mut snap.calendar_entries {
+        if c.id == format!("cal-{activity_id}") {
+            c.title = clean.clone();
+        }
+    }
+    let cloned = snap.clone();
+    drop(snap);
+    state.persist_snapshot(&cloned);
+    Ok(cloned)
+}
+
+#[tauri::command]
+async fn save_binary_or_text_file(path: String, base64_data: Option<String>, text_data: Option<String>) -> Result<(), String> {
+    if let Some(b64) = base64_data {
+        use base64::Engine;
+        let clean = b64.split(',').next_back().unwrap_or(&b64);
+        let bytes = base64::engine::general_purpose::STANDARD
+            .decode(clean)
+            .map_err(|e| format!("解码图片失败: {e}"))?;
+        fs::write(&path, bytes).map_err(|e| format!("保存文件失败: {e}"))?;
+    } else if let Some(txt) = text_data {
+        fs::write(&path, txt.as_bytes()).map_err(|e| format!("保存文件失败: {e}"))?;
+    }
+    Ok(())
+}
+
+#[tauri::command]
+async fn get_agent_config(state: State<'_, Arc<AppState>>) -> Result<AgentConfig, String> {
+    Ok(agent::load_agent_config(&state.data_dir))
+}
+
+#[tauri::command]
+async fn save_agent_config(
+    state: State<'_, Arc<AppState>>,
+    config: AgentConfig,
+) -> Result<AgentStorageStatus, String> {
+    agent::save_agent_config(&state.data_dir, &config)?;
+    Ok(agent::resolve_storage_status(&state.data_dir, &config))
+}
+
+#[tauri::command]
+async fn get_agent_storage_status(
+    state: State<'_, Arc<AppState>>,
+) -> Result<AgentStorageStatus, String> {
+    let cfg = agent::load_agent_config(&state.data_dir);
+    Ok(agent::resolve_storage_status(&state.data_dir, &cfg))
+}
+
+#[tauri::command]
+async fn test_agent_connection(
+    state: State<'_, Arc<AppState>>,
+    config: AgentConfig,
+) -> Result<AgentConnectionTestResult, String> {
+    Ok(agent::test_connection(&state.client, &config).await)
+}
+
+#[tauri::command]
+async fn list_agent_sessions(
+    state: State<'_, Arc<AppState>>,
+) -> Result<Vec<AgentSession>, String> {
+    let cfg = agent::load_agent_config(&state.data_dir);
+    Ok(agent::list_agent_sessions(&state.data_dir, &cfg))
+}
+
+#[tauri::command]
+async fn delete_agent_session(
+    state: State<'_, Arc<AppState>>,
+    session_id: String,
+) -> Result<(), String> {
+    agent::delete_agent_session(&state.data_dir, &session_id)
+}
+
+#[tauri::command]
+async fn cancel_agent_run(state: State<'_, Arc<AppState>>) -> Result<(), String> {
+    state.agent_cancel.store(true, Ordering::SeqCst);
+    Ok(())
+}
+
+#[tauri::command]
+async fn open_agent_storage_folder(state: State<'_, Arc<AppState>>) -> Result<String, String> {
+    let cfg = agent::load_agent_config(&state.data_dir);
+    let status = agent::resolve_storage_status(&state.data_dir, &cfg);
+    let target = PathBuf::from(&status.active_dir);
+    let _ = fs::create_dir_all(&target);
+    #[cfg(target_os = "macos")]
+    {
+        let _ = std::process::Command::new("open").arg(&target).spawn();
+    }
+    Ok(status.active_dir)
+}
+
+#[tauri::command]
+async fn run_agent_analysis(
+    app: AppHandle,
+    state: State<'_, Arc<AppState>>,
+    request: AgentRunRequest,
+) -> Result<AgentSession, String> {
+    state.agent_cancel.store(false, Ordering::SeqCst);
+    let cfg = agent::load_agent_config(&state.data_dir);
+    let snap = state.snapshot.lock().await.clone();
+    let cache = state.history_cache.lock().await.clone();
+    let existing = request.session_id.as_deref().and_then(|sid| {
+        agent::list_agent_sessions(&state.data_dir, &cfg)
+            .into_iter()
+            .find(|s| s.id == sid)
+    });
+
+    let mut session = agent::run_agent_turn(
+        &app,
+        &state.client,
+        &cfg,
+        &snap,
+        &cache,
+        existing,
+        &request,
+        &state.agent_cancel,
+    )
+    .await?;
+
+    agent::persist_agent_session(&state.data_dir, &cfg, &mut session)?;
+    Ok(session)
+}
+
+#[tauri::command]
+fn get_capture_config() -> Option<String> {
+    std::env::var("CARBONTRACK_CAPTURE_DIR")
+        .ok()
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty())
+}
+
+#[tauri::command]
+fn exit_after_capture(app: AppHandle) {
+    if std::env::var("CARBONTRACK_CAPTURE_EXIT").ok().as_deref() == Some("1") {
+        app.exit(0);
+    }
+}
+
+#[tauri::command]
+async fn capture_native_webview_png(
+    window: tauri::WebviewWindow,
+    path: String,
+) -> Result<(), String> {
+    #[cfg(target_os = "macos")]
+    {
+        use block2::RcBlock;
+        use objc2::AllocAnyThread;
+        use objc2_app_kit::{NSBitmapImageFileType, NSBitmapImageRep, NSImage};
+        use objc2_foundation::{NSDictionary, NSError};
+        use objc2_web_kit::WKWebView;
+        use std::sync::Mutex as StdMutex;
+        use tokio::sync::oneshot;
+
+        let (tx, rx) = oneshot::channel::<Result<Vec<u8>, String>>();
+        let tx_cell = Arc::new(StdMutex::new(Some(tx)));
+
+        window
+            .with_webview(move |webview| {
+                let tx_inner = tx_cell.clone();
+                let block = RcBlock::new(move |img_ptr: *mut NSImage, _err_ptr: *mut NSError| {
+                    let res: Result<Vec<u8>, String> = objc2::rc::autoreleasepool(|_| {
+                        if img_ptr.is_null() {
+                            return Err("WKWebView snapshot returned null NSImage".into());
+                        }
+                        let img = unsafe { &*img_ptr };
+                        let tiff = img
+                            .TIFFRepresentation()
+                            .ok_or_else(|| "Missing TIFFRepresentation".to_string())?;
+                        let rep = NSBitmapImageRep::initWithData(NSBitmapImageRep::alloc(), &tiff)
+                            .ok_or_else(|| "Failed decoding NSBitmapImageRep".to_string())?;
+                        let png = unsafe {
+                            rep.representationUsingType_properties(
+                                NSBitmapImageFileType::PNG,
+                                &NSDictionary::new(),
+                            )
+                        }
+                        .ok_or_else(|| "Failed encoding PNG".to_string())?;
+                        Ok(png.to_vec())
+                    });
+                    if let Ok(mut guard) = tx_inner.lock() {
+                        if let Some(sender) = guard.take() {
+                            let _ = sender.send(res);
+                        }
+                    }
+                });
+
+                unsafe {
+                    let wk: &WKWebView = &*(webview.inner() as *const WKWebView);
+                    wk.takeSnapshotWithConfiguration_completionHandler(None, &block);
+                }
+            })
+            .map_err(|e| format!("with_webview error: {e}"))?;
+
+        let png_bytes = rx
+            .await
+            .map_err(|e| format!("snapshot channel closed: {e}"))??;
+        if let Some(parent) = std::path::Path::new(&path).parent() {
+            let _ = fs::create_dir_all(parent);
+        }
+        fs::write(&path, png_bytes).map_err(|e| format!("write png failed: {e}"))?;
+        Ok(())
+    }
+
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = (window, path);
+        Err("Native WKWebView snapshot only implemented on macOS".into())
+    }
+}
+
+pub fn run() {
+    tauri::Builder::default()
+        .plugin(tauri_plugin_dialog::init())
+        .menu(|handle| {
+            let menu = Menu::default(handle)?;
+            #[cfg(target_os = "macos")]
+            {
+                if let Ok(items) = menu.items() {
+                    if let Some(MenuItemKind::Submenu(app_submenu)) = items.first() {
+                        let prefs = MenuItem::with_id(
+                            handle,
+                            "preferences",
+                            "偏好设置…",
+                            true,
+                            Some("CmdOrCtrl+,"),
+                        )?;
+                        let sep = PredefinedMenuItem::separator(handle)?;
+                        let _ = app_submenu.insert(&prefs, 2);
+                        let _ = app_submenu.insert(&sep, 3);
+                    }
+                }
+            }
+            Ok(menu)
+        })
+        .on_menu_event(|app, event| {
+            if event.id() == "preferences" {
+                let _ = app.emit("open-preferences", ());
+            }
+        })
+        .setup(|app| {
+            let data_dir = app
+                .path()
+                .app_data_dir()
+                .unwrap_or_else(|_| PathBuf::from("/tmp/carbontrack-desktop"));
+            let _ = fs::create_dir_all(&data_dir);
+
+            let saved_session: Option<GarminSession> = fs::read(data_dir.join("garmin_session.json"))
+                .ok()
+                .and_then(|b| serde_json::from_slice(&b).ok());
+            let saved_snapshot: TelemetrySnapshot = fs::read(data_dir.join("telemetry_snapshot.json"))
+                .ok()
+                .and_then(|b| serde_json::from_slice(&b).ok())
+                .unwrap_or_else(make_demo_snapshot);
+            let saved_history: PersistedHistoryCache = fs::read(data_dir.join("telemetry_history_cache.json"))
+                .ok()
+                .and_then(|b| serde_json::from_slice(&b).ok())
+                .unwrap_or_default();
+
+            let state = Arc::new(AppState {
+                client: build_http_client(),
+                data_dir,
+                session: Mutex::new(saved_session),
+                snapshot: Mutex::new(saved_snapshot),
+                history_cache: Mutex::new(saved_history),
+                agent_cancel: Arc::new(AtomicBool::new(false)),
+            });
+            app.manage(state.clone());
+
+            if let Ok(sso_png_path) = std::env::var("CARBONTRACK_CAPTURE_SSO_PNG") {
+                let sso_png_path = sso_png_path.trim().to_string();
+                if !sso_png_path.is_empty() {
+                    let handle = app.handle().clone();
+                    let _ = spawn_garmin_sso_window(&handle, state.clone(), GarminRegion::China, true, false);
+                    tauri::async_runtime::spawn(async move {
+                        tokio::time::sleep(std::time::Duration::from_millis(3600)).await;
+                        if let Some(sso_win) = handle.get_webview_window("garmin-sso") {
+                            let _ = capture_native_webview_png(sso_win, sso_png_path).await;
+                        }
+                        handle.exit(0);
+                    });
+                }
+            }
+
+            if std::env::var("CARBONTRACK_TEST_SSO_HANDOFF").ok().as_deref() == Some("1") {
+                let handle = app.handle().clone();
+                let _ = spawn_garmin_sso_window(&handle, state, GarminRegion::China, true, false);
+                tauri::async_runtime::spawn(async move {
+                    tokio::time::sleep(std::time::Duration::from_millis(2800)).await;
+                    if let Some(sso_win) = handle.get_webview_window("garmin-sso") {
+                        let _ = sso_win.eval(
+                            r#"
+                            window.GMNEventHandler.handleEvent(JSON.stringify({
+                              eventType: "USER_AUTHENTICATED",
+                              flowName: "AUTHENTICATION",
+                              data: {
+                                serviceTicket: "ST-HANDOFF-VERIFIED-1234567890",
+                                serviceUrl: "https://mobile.integration.garmin.cn/gcm/android"
+                              }
+                            }));
+                            window.location.href = "/portal/sso/embed";
+                            "#,
+                        );
+                    }
+                    tokio::time::sleep(std::time::Duration::from_millis(3000)).await;
+                    eprintln!("HANDOFF_TIMEOUT");
+                    handle.exit(1);
+                });
+            }
+            Ok(())
+        })
+        .invoke_handler(tauri::generate_handler![
+            get_initial_snapshot,
+            sync_telemetry,
+            connect_with_ticket,
+            connect_with_api_key,
+            connect_with_bearer,
+            disconnect_garmin,
+            open_garmin_sso_window,
+            ensure_activity_details,
+            get_metric_trend,
+            update_hydration,
+            update_step_goal,
+            log_weight,
+            update_strength_set,
+            rename_activity,
+            save_binary_or_text_file,
+            get_capture_config,
+            capture_native_webview_png,
+            exit_after_capture,
+            get_agent_config,
+            save_agent_config,
+            get_agent_storage_status,
+            test_agent_connection,
+            list_agent_sessions,
+            delete_agent_session,
+            cancel_agent_run,
+            open_agent_storage_folder,
+            run_agent_analysis,
+        ])
+        .run(tauri::generate_context!())
+        .expect("error while running CarbonTrack Desktop");
+}

@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// Screen 1: `今日概览` — Complete Garmin Connect Overview in Ducati Corse × Carbon Black Instrumentation.
+/// Screen 1: `今日概览` — Complete Garmin Connect Overview in Carbon Black Precision Instrumentation.
 /// Prioritizes `体重` & `身体年龄` right below Training Readiness, and every metric drills down into
 /// `MetricHistoryDetailView` supporting `今日 / 7天 / 1个月 / 3个月 / 6个月 / 1年` curves with year switching.
 struct MyDayView: View {
@@ -309,7 +309,7 @@ struct MyDayView: View {
 
                         Spacer(minLength: 4)
 
-                        DucatiArcGauge(score: snap.bodyBattery.currentScore)
+                        CarbonArcGauge(score: snap.bodyBattery.currentScore)
                     }
 
                     if !snap.bodyBattery.factorEvents.isEmpty {

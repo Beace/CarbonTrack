@@ -20,7 +20,7 @@ struct DailyTelemetryView: View {
                 .ignoresSafeArea()
 
             VStack(spacing: 0) {
-                DucatiTopAccentLine(isSyncing: store.isSyncing)
+                CarbonTopAccentLine(isSyncing: store.isSyncing)
 
                 CarbonDetailHeader(
                     title: tr("全天心率与压力", "Daily HR & Stress"),
