@@ -47,6 +47,7 @@ final class CarbonTrackStore {
     private var persistedDailySummaries: [String: CachedDailySummary] = [:]
     private var activeSyncTask: Task<Void, Never>?
     private var iCloudPersistTask: Task<Void, Never>?
+    private var feedbackDismissTask: Task<Void, Never>?
 
     init() {
         let savedLangMode = CarbonLanguageController.loadSavedMode()
@@ -772,12 +773,14 @@ final class CarbonTrackStore {
     // MARK: - Interactive Write & Training Management Actions (`garmin.cn`)
 
     private func showTransientFeedback(_ text: String) {
+        feedbackDismissTask?.cancel()
         withAnimation(CarbonTheme.Motion.stateChange) {
             actionFeedbackBanner = text
         }
         CarbonHaptics.success()
-        Task { @MainActor in
-            try? await Task.sleep(for: .seconds(2.6))
+        feedbackDismissTask = Task { @MainActor in
+            try? await Task.sleep(for: .seconds(2.4))
+            guard !Task.isCancelled else { return }
             if self.actionFeedbackBanner == text {
                 withAnimation(CarbonTheme.Motion.stateChange) {
                     self.actionFeedbackBanner = nil

@@ -41,6 +41,7 @@ jobs:
             librsvg2-dev \
             patchelf \
             libssl-dev \
+            libdbus-1-dev \
             pkg-config
 
       - name: Setup Node.js
@@ -81,7 +82,7 @@ jobs:
         include:
           - label: macOS Apple Silicon (arm64)
             os: macos-latest
-            bundles: "app,dmg"
+            bundles: "app"
             artifact_name: CarbonTrack-Desktop-macOS-arm64
             artifact_paths: |
               desktop/src-tauri/target/release/bundle/dmg/*.dmg
@@ -114,6 +115,7 @@ jobs:
             librsvg2-dev \
             patchelf \
             libssl-dev \
+            libdbus-1-dev \
             pkg-config
 
       - name: Setup Node.js
@@ -138,6 +140,24 @@ jobs:
       - name: Build Tauri Desktop release bundle
         working-directory: desktop
         run: npx tauri build --bundles ${{ matrix.bundles }}
+
+      - name: Embed native macOS WidgetKit extension & package DMG
+        if: runner.os == 'macOS'
+        working-directory: desktop
+        run: |
+          APP_PATH="src-tauri/target/release/bundle/macos/CarbonTrack.app"
+          VERSION="$(node -p "require('./src-tauri/tauri.conf.json').version")"
+          chmod +x macos-widgets/build_widgets.sh
+          ./macos-widgets/build_widgets.sh "$APP_PATH" "-"
+          mkdir -p src-tauri/target/release/bundle/dmg
+          STAGE_DIR="$(mktemp -d)"
+          cp -R "$APP_PATH" "$STAGE_DIR/CarbonTrack.app"
+          ln -s /Applications "$STAGE_DIR/Applications"
+          hdiutil create -volname "CarbonTrack" \
+            -srcfolder "$STAGE_DIR" \
+            -ov -format UDZO \
+            "src-tauri/target/release/bundle/dmg/CarbonTrack_${VERSION}_aarch64.dmg"
+          rm -rf "$STAGE_DIR"
 
       - name: Upload Desktop installer artifact
         uses: actions/upload-artifact@v4
@@ -169,5 +189,6 @@ jobs:
       - name: Attach installers to GitHub Release
         uses: softprops/action-gh-release@v2
         with:
+          name: "CarbonTrack Desktop ${{ github.ref_name }}"
           files: dist-release/*
           generate_release_notes: true

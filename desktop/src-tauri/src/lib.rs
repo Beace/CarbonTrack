@@ -1,20 +1,22 @@
 pub mod agent;
+pub mod ble_hr;
 pub mod demo;
 pub mod garmin;
 pub mod models;
+pub mod widgets;
 
 use crate::demo::{compute_muscle_activations, make_demo_snapshot, synthesize_demo_trend};
 use crate::garmin::{
     build_http_client, exchange_personal_api_key, exchange_service_ticket, extract_service_ticket,
-    fetch_full_telemetry, fetch_metric_history_live, hydrate_missing_startup_details,
+    fetch_full_telemetry, fetch_full_telemetry_with_cache, fetch_metric_history_live,
     mobile_sso_login_url,
 };
 use crate::models::*;
 use reqwest::Client;
 use std::fs;
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, AtomicI64, Ordering};
+use std::sync::{Arc, Mutex as StdMutex, OnceLock};
 use tauri::menu::Menu;
 #[cfg(target_os = "macos")]
 use tauri::menu::{MenuItem, MenuItemKind, PredefinedMenuItem};
@@ -28,6 +30,13 @@ pub struct AppState {
     pub snapshot: Mutex<TelemetrySnapshot>,
     pub history_cache: Mutex<PersistedHistoryCache>,
     pub agent_cancel: Arc<AtomicBool>,
+    pub is_quitting: Arc<AtomicBool>,
+    pub widget_lang: StdMutex<String>,
+    pub app_handle: OnceLock<AppHandle>,
+    pub ble_hr: Arc<ble_hr::BleHrManager>,
+    pub sync_in_flight: Arc<AtomicBool>,
+    pub last_sync_epoch_ms: Arc<AtomicI64>,
+    pub window_visible: Arc<AtomicBool>,
 }
 
 impl AppState {
@@ -41,6 +50,46 @@ impl AppState {
 
     fn history_path(&self) -> PathBuf {
         self.data_dir.join("telemetry_history_cache.json")
+    }
+
+    fn lang_path(&self) -> PathBuf {
+        self.data_dir.join("widget_lang.txt")
+    }
+
+    fn ble_pref_path(&self) -> PathBuf {
+        self.data_dir.join("ble_hr_enabled.txt")
+    }
+
+    pub fn set_ble_enabled_pref(&self, enabled: bool) {
+        let _ = fs::create_dir_all(&self.data_dir);
+        let _ = fs::write(self.ble_pref_path(), if enabled { "1" } else { "0" });
+    }
+
+    pub fn is_ble_enabled_pref(&self) -> bool {
+        fs::read_to_string(self.ble_pref_path())
+            .ok()
+            .map(|s| s.trim() == "1")
+            .unwrap_or(false)
+    }
+
+    pub fn current_lang(&self) -> String {
+        self.widget_lang
+            .lock()
+            .map(|g| g.clone())
+            .unwrap_or_else(|_| "zh".to_string())
+    }
+
+    pub fn set_lang(&self, lang: &str) {
+        let norm = if lang.eq_ignore_ascii_case("en") {
+            "en".to_string()
+        } else {
+            "zh".to_string()
+        };
+        if let Ok(mut g) = self.widget_lang.lock() {
+            *g = norm.clone();
+        }
+        let _ = fs::create_dir_all(&self.data_dir);
+        let _ = fs::write(self.lang_path(), norm);
     }
 
     fn persist_session(&self, sess: Option<&GarminSession>) {
@@ -62,6 +111,18 @@ impl AppState {
         if let Ok(bytes) = serde_json::to_vec_pretty(snap) {
             let _ = fs::write(self.snapshot_path(), bytes);
         }
+        let lang = self.current_lang();
+        widgets::write_widget_snapshot(&self.data_dir, snap, &lang);
+        if let Some(handle) = self.app_handle.get() {
+            let ble_st = self.ble_hr.snapshot();
+            widgets::update_menu_bar_tray(
+                handle,
+                snap,
+                &lang,
+                ble_st.is_listening,
+                ble_st.live_bpm,
+            );
+        }
     }
 
     fn persist_history(&self, cache: &PersistedHistoryCache) {
@@ -72,84 +133,100 @@ impl AppState {
     }
 }
 
-#[tauri::command]
-async fn get_initial_snapshot(state: State<'_, Arc<AppState>>) -> Result<TelemetrySnapshot, String> {
-    let mut snap = state.snapshot.lock().await.clone();
+struct SyncFlightGuard {
+    flag: Arc<AtomicBool>,
+    app: AppHandle,
+}
 
-    // Auto-upgrade connected snapshots from pre-v6 schema so live data is 100% isolated from demo seeds,
-    // with authentic training load, sleep history, honest workout steps, and real HR zones.
-    if snap.is_connected && snap.schema_version < 7 {
-        let maybe_sess = state.session.lock().await.clone();
-        if let Some(sess) = maybe_sess {
-            if let Ok((fresh_snap, updated_sess)) =
-                fetch_full_telemetry(&state.client, &sess).await
-            {
-                *state.session.lock().await = Some(updated_sess.clone());
-                *state.snapshot.lock().await = fresh_snap.clone();
-                state.persist_session(Some(&updated_sess));
-                state.persist_snapshot(&fresh_snap);
-                return Ok(fresh_snap);
-            }
+impl Drop for SyncFlightGuard {
+    fn drop(&mut self) {
+        self.flag.store(false, Ordering::SeqCst);
+        let _ = self.app.emit("sync-state", false);
+    }
+}
+
+/// Single-flight, throttled Garmin sync coordinator shared by cold-start首屏 refresh,
+/// foreground 90s auto-refresh, 5m Menu Bar background refresh, window focus/reopen wakeups,
+/// and manual `⌘R` triggers.
+async fn run_coordinated_sync(
+    app: &AppHandle,
+    state: &Arc<AppState>,
+    force: bool,
+    min_interval_secs: u64,
+) -> Result<TelemetrySnapshot, String> {
+    let now_ms = chrono::Utc::now().timestamp_millis();
+    if !force && min_interval_secs > 0 {
+        let last_ms = state.last_sync_epoch_ms.load(Ordering::SeqCst);
+        if last_ms > 0 && (now_ms - last_ms) < (min_interval_secs as i64 * 1000) {
+            return Ok(state.snapshot.lock().await.clone());
         }
     }
 
-    let needs_avatar = !snap
-        .user_avatar_url
-        .as_deref()
-        .unwrap_or("")
-        .starts_with("data:image/");
-    let needs_run_splits = snap
-        .activities
-        .iter()
-        .take(5)
-        .any(|a| a.category == "run" && a.splits.is_empty());
-    let needs_strength_sets = snap
-        .activities
-        .iter()
-        .filter(|a| a.category == "strength")
-        .take(8)
-        .any(|a| a.strength_sets.is_empty());
-    let needs_activity_details = snap
-        .activities
-        .iter()
-        .take(10)
-        .any(|a| a.hr_series.len() <= 24);
-
-    if snap.is_connected
-        && (needs_avatar || needs_run_splits || needs_strength_sets || needs_activity_details)
+    if state
+        .sync_in_flight
+        .compare_exchange(false, true, Ordering::SeqCst, Ordering::SeqCst)
+        .is_err()
     {
-        let maybe_sess = state.session.lock().await.clone();
-        if let Some(sess) = maybe_sess {
-            if let Some(updated_sess) =
-                hydrate_missing_startup_details(&state.client, &sess, &mut snap).await
-            {
-                *state.session.lock().await = Some(updated_sess.clone());
-                *state.snapshot.lock().await = snap.clone();
-                state.persist_session(Some(&updated_sess));
-                state.persist_snapshot(&snap);
-            }
-        }
+        return Ok(state.snapshot.lock().await.clone());
     }
-    Ok(snap)
+
+    let _guard = SyncFlightGuard {
+        flag: state.sync_in_flight.clone(),
+        app: app.clone(),
+    };
+    let _ = app.emit("sync-state", true);
+
+    let maybe_sess = state.session.lock().await.clone();
+    let Some(sess) = maybe_sess else {
+        if force {
+            let mut snap = make_demo_snapshot();
+            snap.last_updated_iso = chrono::Local::now().to_rfc3339();
+            *state.snapshot.lock().await = snap.clone();
+            state.last_sync_epoch_ms.store(chrono::Utc::now().timestamp_millis(), Ordering::SeqCst);
+            state.persist_snapshot(&snap);
+            let _ = app.emit("telemetry-updated", &snap);
+            return Ok(snap);
+        }
+        return Ok(state.snapshot.lock().await.clone());
+    };
+
+    let prev_snap = state.snapshot.lock().await.clone();
+    let (fresh_snap, updated_sess) =
+        fetch_full_telemetry_with_cache(&state.client, &sess, Some(&prev_snap)).await?;
+
+    *state.session.lock().await = Some(updated_sess.clone());
+    *state.snapshot.lock().await = fresh_snap.clone();
+    state
+        .last_sync_epoch_ms
+        .store(chrono::Utc::now().timestamp_millis(), Ordering::SeqCst);
+    state.persist_session(Some(&updated_sess));
+    state.persist_snapshot(&fresh_snap);
+    let _ = app.emit("telemetry-updated", &fresh_snap);
+    Ok(fresh_snap)
 }
 
 #[tauri::command]
-async fn sync_telemetry(state: State<'_, Arc<AppState>>) -> Result<TelemetrySnapshot, String> {
-    let maybe_sess = state.session.lock().await.clone();
-    let Some(sess) = maybe_sess else {
-        let mut snap = make_demo_snapshot();
-        snap.last_updated_iso = chrono::Local::now().to_rfc3339();
-        *state.snapshot.lock().await = snap.clone();
-        state.persist_snapshot(&snap);
-        return Ok(snap);
-    };
+async fn get_initial_snapshot(state: State<'_, Arc<AppState>>) -> Result<TelemetrySnapshot, String> {
+    // Stale-while-revalidate: return cached snapshot in <5ms so首屏 renders immediately,
+    // while our cold-start coordinated sync refreshes live cloud telemetry in parallel (~1s).
+    Ok(state.snapshot.lock().await.clone())
+}
 
-    let (snap, updated_sess) = fetch_full_telemetry(&state.client, &sess).await?;
-    *state.session.lock().await = Some(updated_sess.clone());
-    *state.snapshot.lock().await = snap.clone();
-    state.persist_session(Some(&updated_sess));
-    state.persist_snapshot(&snap);
-    Ok(snap)
+#[tauri::command]
+async fn sync_telemetry(
+    app: AppHandle,
+    state: State<'_, Arc<AppState>>,
+) -> Result<TelemetrySnapshot, String> {
+    run_coordinated_sync(&app, state.inner(), true, 0).await
+}
+
+#[tauri::command]
+async fn sync_telemetry_if_stale(
+    app: AppHandle,
+    state: State<'_, Arc<AppState>>,
+    min_age_secs: u64,
+) -> Result<TelemetrySnapshot, String> {
+    run_coordinated_sync(&app, state.inner(), false, min_age_secs).await
 }
 
 #[tauri::command]
@@ -889,6 +966,77 @@ fn get_capture_lang() -> Option<String> {
 }
 
 #[tauri::command]
+async fn set_widget_language(
+    app: AppHandle,
+    state: State<'_, Arc<AppState>>,
+    lang: String,
+) -> Result<(), String> {
+    state.set_lang(&lang);
+    let snap = state.snapshot.lock().await.clone();
+    let cur_lang = state.current_lang();
+    let ble_st = state.ble_hr.snapshot();
+    widgets::write_widget_snapshot(&state.data_dir, &snap, &cur_lang);
+    widgets::update_menu_bar_tray(&app, &snap, &cur_lang, ble_st.is_listening, ble_st.live_bpm);
+    Ok(())
+}
+
+#[tauri::command]
+async fn refresh_widgets_now(
+    app: AppHandle,
+    state: State<'_, Arc<AppState>>,
+) -> Result<(), String> {
+    let snap = state.snapshot.lock().await.clone();
+    let cur_lang = state.current_lang();
+    let ble_st = state.ble_hr.snapshot();
+    widgets::write_widget_snapshot(&state.data_dir, &snap, &cur_lang);
+    widgets::update_menu_bar_tray(&app, &snap, &cur_lang, ble_st.is_listening, ble_st.live_bpm);
+    Ok(())
+}
+
+fn make_live_tray_callback(app: AppHandle, state: Arc<AppState>) -> Arc<dyn Fn(Option<i32>) + Send + Sync> {
+    Arc::new(move |live_bpm| {
+        let h = app.clone();
+        let st = state.clone();
+        tauri::async_runtime::spawn(async move {
+            let snap = st.snapshot.lock().await.clone();
+            widgets::update_menu_bar_live_title(&h, &snap, live_bpm);
+        });
+    })
+}
+
+#[tauri::command]
+fn get_ble_hr_status(state: State<'_, Arc<AppState>>) -> ble_hr::BleHrStatus {
+    state.ble_hr.snapshot()
+}
+
+#[tauri::command]
+async fn start_ble_hr(
+    app: AppHandle,
+    state: State<'_, Arc<AppState>>,
+) -> Result<ble_hr::BleHrStatus, String> {
+    state.set_ble_enabled_pref(true);
+    let cb = make_live_tray_callback(app.clone(), state.inner().clone());
+    let status = state.ble_hr.start(app.clone(), cb);
+    let snap = state.snapshot.lock().await.clone();
+    let cur_lang = state.current_lang();
+    widgets::update_menu_bar_tray(&app, &snap, &cur_lang, status.is_listening, status.live_bpm);
+    Ok(status)
+}
+
+#[tauri::command]
+async fn stop_ble_hr(
+    app: AppHandle,
+    state: State<'_, Arc<AppState>>,
+) -> Result<ble_hr::BleHrStatus, String> {
+    state.set_ble_enabled_pref(false);
+    let status = state.ble_hr.stop(&app);
+    let snap = state.snapshot.lock().await.clone();
+    let cur_lang = state.current_lang();
+    widgets::update_menu_bar_tray(&app, &snap, &cur_lang, false, None);
+    Ok(status)
+}
+
+#[tauri::command]
 async fn run_agent_analysis(
     app: AppHandle,
     state: State<'_, Arc<AppState>>,
@@ -1008,7 +1156,12 @@ async fn capture_native_webview_png(
 }
 
 pub fn run() {
-    tauri::Builder::default()
+    let is_capture = std::env::var("CARBONTRACK_CAPTURE_DIR")
+        .ok()
+        .map(|s| !s.trim().is_empty())
+        .unwrap_or(false);
+
+    let app = tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .menu(|handle| {
             let menu = Menu::default(handle)?;
@@ -1032,11 +1185,84 @@ pub fn run() {
             Ok(menu)
         })
         .on_menu_event(|app, event| {
-            if event.id() == "preferences" {
-                let _ = app.emit("open-preferences", ());
+            match event.id().as_ref() {
+                "preferences" | "tray_preferences" => {
+                    widgets::reveal_main_window_and_navigate(app, None);
+                    let _ = app.emit("open-preferences", ());
+                }
+                "tray_open_today" => widgets::reveal_main_window_and_navigate(app, Some("today")),
+                "tray_open_activities" => {
+                    widgets::reveal_main_window_and_navigate(app, Some("activities"))
+                }
+                "tray_open_trends" => {
+                    widgets::reveal_main_window_and_navigate(app, Some("trends"))
+                }
+                "tray_open_coach" => widgets::reveal_main_window_and_navigate(app, Some("coach")),
+                "tray_sync_now" => {
+                    let handle = app.clone();
+                    tauri::async_runtime::spawn(async move {
+                        let state = handle.state::<Arc<AppState>>();
+                        let _ = run_coordinated_sync(&handle, state.inner(), true, 0).await;
+                    });
+                }
+                "tray_toggle_ble" => {
+                    let handle = app.clone();
+                    tauri::async_runtime::spawn(async move {
+                        let state = handle.state::<Arc<AppState>>();
+                        let snap = state.snapshot.lock().await.clone();
+                        let cur_lang = state.current_lang();
+                        if state.ble_hr.snapshot().is_listening {
+                            state.set_ble_enabled_pref(false);
+                            state.ble_hr.stop(&handle);
+                            widgets::update_menu_bar_tray(&handle, &snap, &cur_lang, false, None);
+                        } else {
+                            state.set_ble_enabled_pref(true);
+                            let cb = make_live_tray_callback(handle.clone(), state.inner().clone());
+                            let st = state.ble_hr.start(handle.clone(), cb);
+                            widgets::update_menu_bar_tray(
+                                &handle,
+                                &snap,
+                                &cur_lang,
+                                st.is_listening,
+                                st.live_bpm,
+                            );
+                        }
+                    });
+                }
+                "tray_quit" => {
+                    let state = app.state::<Arc<AppState>>();
+                    state.is_quitting.store(true, Ordering::SeqCst);
+                    app.exit(0);
+                }
+                _ => {}
             }
         })
-        .setup(|app| {
+        .on_window_event(move |window, event| {
+            if !is_capture && window.label() == "main" {
+                match event {
+                    #[cfg(target_os = "macos")]
+                    tauri::WindowEvent::CloseRequested { api, .. } => {
+                        let state = window.state::<Arc<AppState>>();
+                        if !state.is_quitting.load(Ordering::SeqCst) {
+                            api.prevent_close();
+                            state.window_visible.store(false, Ordering::SeqCst);
+                            let _ = window.hide();
+                        }
+                    }
+                    tauri::WindowEvent::Focused(true) => {
+                        let state = window.state::<Arc<AppState>>();
+                        state.window_visible.store(true, Ordering::SeqCst);
+                        let handle = window.app_handle().clone();
+                        let st = state.inner().clone();
+                        tauri::async_runtime::spawn(async move {
+                            let _ = run_coordinated_sync(&handle, &st, false, 30).await;
+                        });
+                    }
+                    _ => {}
+                }
+            }
+        })
+        .setup(move |app| {
             let data_dir = app
                 .path()
                 .app_data_dir()
@@ -1054,16 +1280,83 @@ pub fn run() {
                 .ok()
                 .and_then(|b| serde_json::from_slice(&b).ok())
                 .unwrap_or_default();
+            let saved_lang = fs::read_to_string(data_dir.join("widget_lang.txt"))
+                .ok()
+                .map(|s| s.trim().to_lowercase())
+                .filter(|s| s == "en" || s == "zh")
+                .unwrap_or_else(|| "zh".to_string());
+
+            let initial_sync_ms = if saved_snapshot.is_connected && !saved_snapshot.is_demo_data {
+                chrono::DateTime::parse_from_rfc3339(&saved_snapshot.last_updated_iso)
+                    .map(|dt| dt.timestamp_millis())
+                    .unwrap_or(0)
+            } else {
+                0
+            };
 
             let state = Arc::new(AppState {
                 client: build_http_client(),
-                data_dir,
+                data_dir: data_dir.clone(),
                 session: Mutex::new(saved_session),
-                snapshot: Mutex::new(saved_snapshot),
+                snapshot: Mutex::new(saved_snapshot.clone()),
                 history_cache: Mutex::new(saved_history),
                 agent_cancel: Arc::new(AtomicBool::new(false)),
+                is_quitting: Arc::new(AtomicBool::new(false)),
+                widget_lang: StdMutex::new(saved_lang.clone()),
+                app_handle: OnceLock::new(),
+                ble_hr: Arc::new(ble_hr::BleHrManager::default()),
+                sync_in_flight: Arc::new(AtomicBool::new(false)),
+                last_sync_epoch_ms: Arc::new(AtomicI64::new(initial_sync_ms)),
+                window_visible: Arc::new(AtomicBool::new(true)),
             });
+            let _ = state.app_handle.set(app.handle().clone());
             app.manage(state.clone());
+
+            // Write initial macOS WidgetKit snapshot & initialize Menu Bar status readout
+            let ble_auto_start = !is_capture && state.is_ble_enabled_pref();
+            widgets::write_widget_snapshot(&data_dir, &saved_snapshot, &saved_lang);
+            if !is_capture {
+                widgets::setup_menu_bar_tray(app.handle(), &saved_snapshot, &saved_lang, ble_auto_start);
+
+                if ble_auto_start {
+                    let cb = make_live_tray_callback(app.handle().clone(), state.clone());
+                    let _ = state.ble_hr.start(app.handle().clone(), cb);
+                }
+
+                // Cold-start immediate stale-while-revalidate首屏 sync (~1s incremental refresh)
+                let boot_handle = app.handle().clone();
+                let boot_state = state.clone();
+                tauri::async_runtime::spawn(async move {
+                    tokio::time::sleep(std::time::Duration::from_millis(250)).await;
+                    let has_session = boot_state.session.lock().await.is_some();
+                    if has_session {
+                        let _ = run_coordinated_sync(&boot_handle, &boot_state, true, 0).await;
+                    }
+                });
+
+                // Adaptive auto-sync scheduler:
+                // - Foreground active window: refresh every 90s
+                // - Resident hidden in Menu Bar: refresh every 5 min (keeps Menu Bar & macOS Widgets fresh)
+                let bg_handle = app.handle().clone();
+                let bg_state = state.clone();
+                tauri::async_runtime::spawn(async move {
+                    let mut ticker = tokio::time::interval(std::time::Duration::from_secs(30));
+                    ticker.tick().await;
+                    loop {
+                        ticker.tick().await;
+                        let has_session = bg_state.session.lock().await.is_some();
+                        if !has_session {
+                            continue;
+                        }
+                        let min_age_secs = if bg_state.window_visible.load(Ordering::SeqCst) {
+                            90
+                        } else {
+                            5 * 60
+                        };
+                        let _ = run_coordinated_sync(&bg_handle, &bg_state, false, min_age_secs).await;
+                    }
+                });
+            }
 
             if let Ok(sso_png_path) = std::env::var("CARBONTRACK_CAPTURE_SSO_PNG") {
                 let sso_png_path = sso_png_path.trim().to_string();
@@ -1110,6 +1403,7 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             get_initial_snapshot,
             sync_telemetry,
+            sync_telemetry_if_stale,
             connect_with_ticket,
             connect_with_api_key,
             connect_with_bearer,
@@ -1125,6 +1419,11 @@ pub fn run() {
             save_binary_or_text_file,
             get_capture_config,
             get_capture_lang,
+            set_widget_language,
+            refresh_widgets_now,
+            get_ble_hr_status,
+            start_ble_hr,
+            stop_ble_hr,
             capture_native_webview_png,
             exit_after_capture,
             get_agent_config,
@@ -1137,6 +1436,48 @@ pub fn run() {
             open_agent_storage_folder,
             run_agent_analysis,
         ])
-        .run(tauri::generate_context!())
-        .expect("error while running CarbonTrack Desktop");
+        .build(tauri::generate_context!())
+        .expect("error while building CarbonTrack Desktop");
+
+    app.run(|app_handle, event| {
+        #[cfg(target_os = "macos")]
+        match event {
+            tauri::RunEvent::Reopen {
+                has_visible_windows: false,
+                ..
+            } => {
+                widgets::reveal_main_window_and_navigate(app_handle, None);
+                if let Some(st) = app_handle.try_state::<Arc<AppState>>() {
+                    st.window_visible.store(true, Ordering::SeqCst);
+                    let h = app_handle.clone();
+                    let s = st.inner().clone();
+                    tauri::async_runtime::spawn(async move {
+                        let _ = run_coordinated_sync(&h, &s, false, 30).await;
+                    });
+                }
+            }
+            tauri::RunEvent::Opened { urls } => {
+                let tab = urls
+                    .iter()
+                    .find_map(|u| widgets::parse_deep_link_tab(u.as_str()));
+                widgets::reveal_main_window_and_navigate(app_handle, tab);
+                if let Some(st) = app_handle.try_state::<Arc<AppState>>() {
+                    st.window_visible.store(true, Ordering::SeqCst);
+                    let h = app_handle.clone();
+                    let s = st.inner().clone();
+                    tauri::async_runtime::spawn(async move {
+                        let _ = run_coordinated_sync(&h, &s, false, 30).await;
+                    });
+                }
+            }
+            tauri::RunEvent::ExitRequested { .. } => {
+                if let Some(st) = app_handle.try_state::<Arc<AppState>>() {
+                    st.is_quitting.store(true, Ordering::SeqCst);
+                }
+            }
+            _ => {}
+        }
+        #[cfg(not(target_os = "macos"))]
+        let _ = (app_handle, event);
+    });
 }

@@ -8,6 +8,7 @@ import {
   AgentSession,
   AgentStorageStatus,
   AgentTraceStep,
+  BleHrStatus,
   GarminRegion,
   HomeMetricKind,
   MetricTimeRange,
@@ -25,6 +26,11 @@ export async function getInitialSnapshot(): Promise<TelemetrySnapshot> {
 
 export async function syncTelemetry(): Promise<TelemetrySnapshot> {
   return await invoke<TelemetrySnapshot>("sync_telemetry");
+}
+
+export async function syncTelemetryIfStale(minAgeSecs: number): Promise<TelemetrySnapshot | null> {
+  if (!isTauriRuntime()) return null;
+  return await invoke<TelemetrySnapshot>("sync_telemetry_if_stale", { minAgeSecs });
 }
 
 export async function openGarminSsoWindow(
@@ -170,6 +176,32 @@ export async function subscribePreferencesShortcut(
   return await listen("open-preferences", () => onToggle());
 }
 
+export async function subscribeNavigateTab(
+  onNavigate: (tab: string) => void
+): Promise<UnlistenFn | null> {
+  if (!isTauriRuntime()) return null;
+  return await listen<string>("navigate-tab", (e) => onNavigate(e.payload));
+}
+
+export async function subscribeTelemetryUpdated(
+  onSnapshot: (snap: TelemetrySnapshot) => void
+): Promise<UnlistenFn | null> {
+  if (!isTauriRuntime()) return null;
+  return await listen<TelemetrySnapshot>("telemetry-updated", (e) => onSnapshot(e.payload));
+}
+
+export async function subscribeSyncState(
+  onSyncing: (syncing: boolean) => void
+): Promise<UnlistenFn | null> {
+  if (!isTauriRuntime()) return null;
+  return await listen<boolean>("sync-state", (e) => onSyncing(Boolean(e.payload)));
+}
+
+export async function setWidgetLanguage(lang: "en" | "zh"): Promise<void> {
+  if (!isTauriRuntime()) return;
+  await invoke("set_widget_language", { lang });
+}
+
 export async function getCaptureConfig(): Promise<string | null> {
   if (!isTauriRuntime()) return null;
   return await invoke<string | null>("get_capture_config");
@@ -238,5 +270,27 @@ export async function subscribeAgentTraceEvents(
   return await listen<{ sessionId: string; step: AgentTraceStep }>("agent-trace-event", (e) =>
     onTrace(e.payload)
   );
+}
+
+// ==================== 1HZ BLE LIVE HEART RATE API ====================
+
+export async function getBleHrStatus(): Promise<BleHrStatus | null> {
+  if (!isTauriRuntime()) return null;
+  return await invoke<BleHrStatus>("get_ble_hr_status");
+}
+
+export async function startBleHr(): Promise<BleHrStatus> {
+  return await invoke<BleHrStatus>("start_ble_hr");
+}
+
+export async function stopBleHr(): Promise<BleHrStatus> {
+  return await invoke<BleHrStatus>("stop_ble_hr");
+}
+
+export async function subscribeBleHrUpdates(
+  onStatus: (status: BleHrStatus) => void
+): Promise<UnlistenFn | null> {
+  if (!isTauriRuntime()) return null;
+  return await listen<BleHrStatus>("ble-hr-update", (e) => onStatus(e.payload));
 }
 

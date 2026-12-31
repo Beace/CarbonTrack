@@ -96,6 +96,36 @@ struct RootShellView: View {
                             }
                             .animation(CarbonTheme.Motion.surfaceEnter, value: selectedTab)
                             .frame(maxWidth: .infinity, maxHeight: .infinity)
+                            .overlay(alignment: .top) {
+                                ZStack(alignment: .top) {
+                                    if let feedback = store.actionFeedbackBanner {
+                                        HStack(spacing: 8) {
+                                            Image(systemName: "checkmark.seal.fill")
+                                                .font(.system(size: 13, weight: .semibold))
+                                                .foregroundStyle(CarbonTheme.secondary)
+                                            Text(feedback)
+                                                .font(CarbonTheme.Typography.labelSm)
+                                                .foregroundStyle(CarbonTheme.onSurface)
+                                                .lineLimit(1)
+                                        }
+                                        .padding(.horizontal, 14)
+                                        .padding(.vertical, 9)
+                                        .background(.ultraThinMaterial, in: Capsule())
+                                        .background(CarbonTheme.surfaceContainerHigh.opacity(0.85), in: Capsule())
+                                        .overlay {
+                                            Capsule().strokeBorder(CarbonTheme.secondary.opacity(0.55), lineWidth: 1)
+                                        }
+                                        .shadow(color: Color.black.opacity(0.22), radius: 14, y: 6)
+                                        .padding(.top, 10)
+                                        .padding(.horizontal, 16)
+                                        .transition(.move(edge: .top).combined(with: .opacity))
+                                    }
+                                }
+                                .frame(maxWidth: .infinity, alignment: .top)
+                                .allowsHitTesting(false)
+                                .animation(CarbonTheme.Motion.stateChange, value: store.actionFeedbackBanner)
+                                .zIndex(50)
+                            }
                         }
                     }
 

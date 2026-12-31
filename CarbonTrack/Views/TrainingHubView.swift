@@ -79,23 +79,6 @@ struct TrainingHubView: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: CarbonTheme.Spacing.section) {
-                if let feedback = store.actionFeedbackBanner {
-                    HStack(spacing: 8) {
-                        Image(systemName: "checkmark.seal.fill")
-                            .foregroundStyle(CarbonTheme.secondary)
-                        Text(feedback)
-                            .font(CarbonTheme.Typography.labelSm)
-                            .foregroundStyle(CarbonTheme.onSurface)
-                        Spacer()
-                    }
-                    .padding(.horizontal, 14)
-                    .padding(.vertical, 10)
-                    .background(CarbonTheme.surfaceContainerHigh, in: Capsule())
-                    .overlay {
-                        Capsule().strokeBorder(CarbonTheme.secondary.opacity(0.6), lineWidth: 1)
-                    }
-                }
-
                 hubSectionSelectorBar
                     .frame(maxWidth: layout.isDuoExpanded ? 520 : .infinity)
                     .frame(maxWidth: .infinity)
